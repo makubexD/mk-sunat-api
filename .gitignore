@@ -22,3 +22,4 @@ build/
 .coverage
 coverage.xml
 htmlcov/
+.claude/settings.local.json
