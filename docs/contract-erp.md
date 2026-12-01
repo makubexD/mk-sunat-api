@@ -35,6 +35,9 @@ All `pydantic` models are frozen. Amounts are `Decimal`, dates `datetime.date`, 
 | `Fetched` | `key`, `files` (one per kind asked), `provider` (`"perunio"` or `"sol"`), `fetched_at`, `credits_left` (int or None, Perunio only) |
 | `Establishment` | `codigo` (`str` or None: the 4-digit anexo code when given; `"0000"` is the domicilio fiscal), `tipo` (`str` or None: as SUNAT names it), `direccion`, `ubigeo` (6 digits or None). The anexo file has only the RUC, ubigeo and address, so from the padrón `codigo` and `tipo` are None. No entry can be identified as `"0000"`, and it isn't known whether the file repeats the domicilio fiscal. A caller that needs the 4-digit anexo code gets it from somewhere else |
 | `Taxpayer` | `ruc`, `razon_social`, `estado` (e.g. `ACTIVO`), `condicion` (e.g. `HABIDO`), `direccion_fiscal`, `establishments` (the RUC's anexo rows; empty when it has none), `source` (`"padron"`), `fetched_at` (the `descargado_at` of the data, not the time of the lookup, so its age shows). `direccion_fiscal` is composed from the RUC file's address columns, without district names or ubigeo; it is `""` for a taxpayer with no address there (most rows have no ubigeo or street) |
+| `Contribuyente` | in this order: `ruc`, `razon_social`, `estado`, `condicion`, `ubigeo`, `tipo_via`, `nombre_via`, `codigo_zona`, `tipo_zona`, `numero`, `interior`, `lote`, `departamento`, `manzana`, `kilometro`. A frozen dataclass; every field is `str`, and an empty value is `""` |
+| `LocalAnexo` | in this order: `ruc`, `ubigeo`, `tipo_via`, `nombre_via`, `codigo_zona`, `tipo_zona`, `numero`, `kilometro`, `interior`, `lote`, `departamento`, `manzana`. A frozen dataclass; every field is `str`, and an empty value is `""` |
+| `PadronMatch` | `contribuyente` (`Contribuyente`), `locales` (`tuple[LocalAnexo, ...]`), `descargado_at` (`datetime`, timezone-aware). A frozen dataclass |
 | `ExchangeRate` | `date` (the date asked), `published_for` (the date the rate belongs to; earlier when the asked date has none), `compra`, `venta`, `source` |
 | `RegisterEntry` | `key` (`DocKey`), `fecha_emision`, `moneda`, `base`, `igv`, `total`, `ruc_contraparte`, `razon_social_contraparte` |
 
@@ -72,11 +75,14 @@ Behavior the ERP relies on:
   `PadronSource` is a protocol the ERP implements over its own database:
   `async def buscar(ruc: str) -> PadronMatch | None`. A `PadronMatch` holds `contribuyente` (the taxpayer's
   `Contribuyente` row), `locales` (its `LocalAnexo` rows) and `descargado_at` (timezone-aware: when those files were
-  downloaded). `cfg.timeout_seconds` covers the call to the source.
+  downloaded). `descargado_at` is the older of the two download dates of the data being served, also when the RUC has
+  no anexo rows, since that absence comes from the anexo file too. `cfg.timeout_seconds` covers the call to the
+  source.
 - `leer_padron_ruc` and `leer_padron_anexo` yield `Contribuyente` and `LocalAnexo` rows from a zip the caller has
   opened in binary mode. They block, so run them off the event loop. A damaged download may fail only after the last
   row: **commit the new rows only when the iterator ends without an error**, and keep the old ones otherwise. Rows
-  whose RUC isn't 11 digits are skipped (10 on 2026-12-01 across both files).
+  whose RUC isn't 11 digits are skipped (10 on 2026-12-01 across both files); more than 100 of them in one file
+  raise `SourceChanged`.
 - `exchange_rate` returns SUNAT's published rate (the one used for tax purposes). For a day with no publication
   (weekend, holiday) it returns the latest earlier one and says so in `published_for`.
 - `list_register` lists only; it never returns files (SIRE cannot).
