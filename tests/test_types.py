@@ -7,7 +7,14 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from mk_sunat.errors import InvalidKey
-from mk_sunat.types import DocFile, DocKey, Fetched, FileKind
+from mk_sunat.types import (
+    DocFile,
+    DocKey,
+    Establishment,
+    Fetched,
+    FileKind,
+    Taxpayer,
+)
 
 FETCHED_AT = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 # Eleven fullwidth digits: str.isdigit() accepts them, a RUC must not.
@@ -98,12 +105,34 @@ def test_wrong_type_or_modo_is_a_validation_error(field: str, value: object) -> 
         make_key(**{field: value})
 
 
+def make_establishment() -> Establishment:
+    return Establishment(
+        codigo=None, tipo=None, direccion="AV. EJEMPLO NRO. 100", ubigeo=None
+    )
+
+
+def make_taxpayer(**changes: Any) -> Taxpayer:
+    fields: dict[str, Any] = {
+        "ruc": "20000000001",
+        "razon_social": "EJEMPLO S.A.C.",
+        "estado": "ACTIVO",
+        "condicion": "HABIDO",
+        "direccion_fiscal": "",
+        "establishments": (),
+        "source": "padron",
+        "fetched_at": FETCHED_AT,
+    }
+    return Taxpayer(**(fields | changes))
+
+
 @pytest.mark.parametrize(
     ("model", "field"),
     [
         (make_key(), "serie"),
         (make_file(), "filename"),
         (make_fetched(), "credits_left"),
+        (make_establishment(), "direccion"),
+        (make_taxpayer(), "estado"),
     ],
 )
 def test_models_are_frozen(model: BaseModel, field: str) -> None:
@@ -122,3 +151,24 @@ def test_naive_fetched_at_is_refused() -> None:
     """Step 3: fetched_at must be timezone-aware."""
     with pytest.raises(ValidationError, match="fetched_at"):
         make_fetched(datetime(2026, 1, 15, 12, 0))
+
+
+def test_establishment_without_codigo_and_tipo() -> None:
+    """Step 3 (ruc): an Establishment accepts no codigo and no tipo."""
+    establishment = make_establishment()
+    assert (establishment.codigo, establishment.tipo) == (None, None)
+
+
+def test_taxpayer_without_establishments() -> None:
+    """Step 3 (ruc): a Taxpayer may have no establishments."""
+    assert make_taxpayer().establishments == ()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("fetched_at", datetime(2026, 1, 15, 12, 0)), ("source", "otro")],
+)
+def test_taxpayer_with_a_bad_field_is_refused(field: str, value: object) -> None:
+    """Step 3 (ruc): a naive date or unknown source raises ValidationError."""
+    with pytest.raises(ValidationError, match=field):
+        make_taxpayer(**{field: value})

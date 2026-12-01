@@ -1,4 +1,4 @@
-"""Typed document keys and downloaded files."""
+"""Typed inputs and results of the library."""
 
 import re
 from enum import StrEnum
@@ -23,7 +23,8 @@ _MAX_NUMERO = 99_999_999  # a correlativo has at most 8 digits
 _TIPOS = frozenset({"01", "03", "07", "08", "09"})
 
 
-def _is_valid_ruc(ruc: str) -> bool:
+def is_valid_ruc(ruc: str) -> bool:
+    """Whether this is 11 ASCII digits with the right check digit."""
     if not _RUC_PATTERN.fullmatch(ruc):
         return False
     total = sum(
@@ -67,7 +68,7 @@ class DocKey(_Frozen):
     @model_validator(mode="after")
     def _check_fields(self) -> Self:
         checks = (
-            ("ruc_emisor", _is_valid_ruc(self.ruc_emisor)),
+            ("ruc_emisor", is_valid_ruc(self.ruc_emisor)),
             ("tipo", self.tipo in _TIPOS),
             ("serie", _SERIE_PATTERN.fullmatch(self.serie) is not None),
             ("numero", 1 <= self.numero <= _MAX_NUMERO),
@@ -95,3 +96,25 @@ class Fetched(_Frozen):
     provider: Literal["perunio", "sol"]
     fetched_at: AwareDatetime
     credits_left: int | None
+
+
+class Establishment(_Frozen):
+    """A taxpayer's branch (anexo). The padrón gives no codigo and no tipo."""
+
+    codigo: str | None
+    tipo: str | None
+    direccion: str
+    ubigeo: str | None
+
+
+class Taxpayer(_Frozen):
+    """What a source says about one RUC; ``fetched_at`` dates the data."""
+
+    ruc: str
+    razon_social: str
+    estado: str
+    condicion: str
+    direccion_fiscal: str
+    establishments: tuple[Establishment, ...]
+    source: Literal["padron"]
+    fetched_at: AwareDatetime
