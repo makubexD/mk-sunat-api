@@ -119,6 +119,7 @@ async def test_timeout_is_billed_and_keeps_paid_files() -> None:
             await fetch_document(cfg, KEY, TWO_KINDS, client=client)
 
     assert caught.value.may_have_billed is True
+    assert caught.value.__context__ is None
     assert [file.kind for file in caught.value.paid_files] == [FileKind.pdf]
 
 

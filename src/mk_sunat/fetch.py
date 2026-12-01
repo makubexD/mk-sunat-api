@@ -61,19 +61,23 @@ async def _fetch(
 ) -> Fetched:
     files: list[DocFile] = []
     credits_left: int | None = None
+    timed_out = False
     try:
         async with asyncio.timeout(cfg.timeout_seconds):
             for kind in kinds:
                 file, credits_left = await download_file(client, api_key, key, kind)
                 files.append(file)
     except TimeoutError:
-        # The request may or may not have left, so it counts as possibly billed.
-        raise ProviderUnavailable(
-            "the download timed out", may_have_billed=True, paid_files=tuple(files)
-        ) from None
+        timed_out = True
     except SunatError as error:
         error.paid_files = tuple(files)
         raise
+    if timed_out:
+        # Raised outside the except: the chained cancellation's frames hold the request and its key.
+        # The request may or may not have left, so it counts as possibly billed.
+        raise ProviderUnavailable(
+            "the download timed out", may_have_billed=True, paid_files=tuple(files)
+        )
     return Fetched(
         key=key,
         files=tuple(files),
