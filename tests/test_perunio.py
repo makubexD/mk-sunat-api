@@ -236,8 +236,6 @@ class BrokenBody(httpx.AsyncByteStream):
         (422, error_body("SUNAT_CREDENCIALES_RECHAZADAS"), AuthFailed),
         (422, error_body("SOL_DOBLE_FACTOR"), AuthFailed),
         (429, HTML, ProviderUnavailable),
-        (500, error_body("CUOTA_AGOTADA"), ProviderUnavailable),
-        (502, HTML, ProviderUnavailable),
         (404, error_body("NO_ENCONTRADO"), SourceChanged),
         (422, error_body("SUNAT_RECHAZO"), SourceChanged),
         (400, HTML, SourceChanged),
@@ -256,6 +254,21 @@ async def test_error_status_maps_to_unbilled_error(
 
     assert type(caught.value) is error_class
     assert caught.value.may_have_billed is False
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "content"),
+    [(500, error_body("CUOTA_AGOTADA")), (502, HTML), (503, HTML), (504, b"")],
+)
+async def test_server_error_may_have_billed(status: int, content: bytes) -> None:
+    """Review: any 5xx, whatever the body, may come after the download was charged."""
+    handler, requests = answering(content, status)
+
+    with pytest.raises(ProviderUnavailable, match=f"HTTP {status}") as caught:
+        await download(handler)
+
+    assert caught.value.may_have_billed is True
     assert len(requests) == 1
 
 
@@ -394,7 +407,7 @@ class RawBody(httpx.AsyncByteStream):
     [
         (200, SourceChanged, True),
         (403, AuthFailed, False),
-        (500, ProviderUnavailable, False),
+        (500, ProviderUnavailable, True),
     ],
 )
 async def test_compressed_answer_is_not_decoded(

@@ -118,3 +118,24 @@ Changelog:
   Perunio has no taxpayer lookup, the library can't download the 396 MB padrón per lookup, and it keeps no files. A
   later phase decides who downloads and indexes it. Adds `may_have_billed` and `paid_files` (§4) and the
   `fetch_document` details in §3.
+- `v0.1.0`: `may_have_billed` is True for any 5xx.
+
+## 8. Proposed changes (not agreed yet)
+
+Proposed by this repo on 2026-12-01, from the review of `v0.1.0`. Until the ERP coordinator accepts them, §1 to §5
+stand as written. Each one describes what `v0.1.0` already does.
+
+1. §4, `ProviderUnavailable`: don't retry automatically when `may_have_billed` is True (any 5xx, a timeout after
+   connecting, an unusable file), or the same download may be paid twice. Retry as a job only when it is False.
+2. §4, `InvalidKey`: also raised after a request, when Perunio answers 400 (`SOLICITUD_INVALIDA` or
+   `NO_DESCARGABLE`). With `NO_DESCARGABLE` the key can be right and the file still not downloadable.
+3. §4, `AuthFailed`: also a missing or malformed API key (no request is made), SOL two-factor login, and any 403
+   other than an exhausted quota.
+4. §4, `SourceChanged`: any answer that is neither the file asked for nor a known error, from Perunio too, not only
+   a moved SOL endpoint.
+5. §4, outside `SunatError`: `DocKey` raises pydantic's `ValidationError` for a wrong Python type or `modo`;
+   `fetch_document` raises `ValueError` for empty or unknown `kinds`, or `providers` without `"perunio"`.
+6. §3: a cancelled call raises `CancelledError` and loses `paid_files`, which may have been charged. Rely on
+   `cfg.timeout_seconds`, not on an outer timeout.
+7. §1: a `client` the caller passes must have no default headers or cookies that hold credentials.
+

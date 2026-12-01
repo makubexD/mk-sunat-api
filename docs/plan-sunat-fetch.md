@@ -229,7 +229,8 @@ These tighten the steps above and win over them:
 - Step 5: the key is set through a per-request `httpx.Auth`. The request sends `Accept-Encoding: identity`; a 200
   with another `Content-Encoding` is `SourceChanged` (billed True) and a compressed error body is unreadable. The
   `Content-Disposition` name is kept only when its extension fits the file.
-- Step 6: errors are raised outside the `except`, with no chained httpx error.
+- Step 6: errors are raised outside the `except`, with no chained httpx error. Any 5xx has `may_have_billed` True
+  (the table says False): the owner decided that never paying twice matters most.
 - Step 7: unknown `kinds` raise `ValueError`; a key that isn't visible ASCII is `AuthFailed`, before any request.
 
 ## Release (the ERP coordinator, not a lane step)

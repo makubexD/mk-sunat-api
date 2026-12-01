@@ -69,10 +69,13 @@ Perunio charges each successful download.
 - **`error.paid_files`:** the files this call had already downloaded, and been charged for, before it failed. Save
   them, and ask only for the missing kinds.
 - **`error.may_have_billed`:** whether the request that failed may have been charged too. It is `False` when the
-  request never left (a connection that failed or timed out) or Perunio answered with an error status. It is `True`
-  when the request may have reached Perunio and no complete, usable answer was read: a later timeout, a dropped
-  connection, or a file that is compressed, too large or not the kind asked for. When the whole call exceeds
-  `timeout_seconds`, it is always `True`. It doesn't cover `paid_files`.
+  request never left (a connection that failed or timed out) or Perunio answered with an error status below 500. It
+  is `True` for any 5xx, since a server or gateway error can come after the charge. It is also `True` when the
+  request may have reached Perunio and no complete, usable answer was read: a later timeout, a dropped connection, or
+  a file that is compressed, too large or not the kind asked for. When the whole call exceeds `timeout_seconds`, it is
+  always `True`. It doesn't cover `paid_files`.
+- **Before you retry:** when it is `True`, don't retry automatically, or you may pay for the same file twice. Check
+  your Perunio account first.
 - **A call you cancel** raises `CancelledError`, with neither field: files already downloaded are lost, and may have
   been charged.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last

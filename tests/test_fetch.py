@@ -92,10 +92,13 @@ async def test_kinds_are_fetched_in_order() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "error_class"), [(404, NotFound), (502, ProviderUnavailable)]
+    ("status", "error_class", "may_have_billed"),
+    [(404, NotFound, False), (502, ProviderUnavailable, True)],
 )
 async def test_first_failure_ends_the_call_with_paid_files(
-    status: int, error_class: type[NotFound] | type[ProviderUnavailable]
+    status: int,
+    error_class: type[NotFound] | type[ProviderUnavailable],
+    may_have_billed: bool,
 ) -> None:
     """Step 7: the failure carries the files already paid for, and nothing more is asked."""
     perunio = Perunio(fail_on={2: status})
@@ -105,7 +108,7 @@ async def test_first_failure_ends_the_call_with_paid_files(
             await fetch_document(CONFIG, KEY, ALL_KINDS, client=client)
 
     assert [file.content for file in caught.value.paid_files] == [BODIES["pdf"]]
-    assert caught.value.may_have_billed is False
+    assert caught.value.may_have_billed is may_have_billed
     assert perunio.kinds == ["pdf", "xml"]
 
 

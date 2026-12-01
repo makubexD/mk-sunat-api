@@ -186,7 +186,10 @@ async def _error_for(response: httpx.Response) -> SunatError:
         message = f"{message} {code}"
     if status == httpx.codes.TOO_MANY_REQUESTS or response.is_server_error:
         retry_after = _header_count(response.headers.get("Retry-After", ""))
-        return ProviderUnavailable(message, retry_after=retry_after)
+        # A server error, such as a gateway's, can come after the download was charged.
+        return ProviderUnavailable(
+            message, may_have_billed=response.is_server_error, retry_after=retry_after
+        )
     error_class = _ERRORS_BY_CODE.get((status, code or ""))
     if error_class is None:
         refused = (httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN)
