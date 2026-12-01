@@ -17,8 +17,8 @@ no files and keeps none. So the work is split:
 No download function, no index, no database and no new dependency in the library. The padrón is the only source, so
 there is no provider port.
 
-This changes `lookup_ruc`'s signature in contract §3. Step 2 proposes it in §8. **The coordinator accepted §8 items 1 to 13 as written** (their
-session's message, 2026-12-01), and asked for `NotDownloadable` (Step 8).
+This changes `lookup_ruc`'s signature in contract §3. Step 2 proposes it in §8. **The coordinator accepted §8 items
+1 to 13 as written** (their session's message, 2026-12-01), and asked for `NotDownloadable` (Step 8).
 
 **Layouts:** measured in Step 1; see the roadmap's Facts. Two owner decisions (2026-12-01):
 
