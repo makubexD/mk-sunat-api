@@ -10,7 +10,7 @@ A standalone Python library for SUNAT (Peru's tax authority). It covers:
 
 Its first consumer is `mk-invoice-erp`, which uses it through a port. This repo imports nothing from any application.
 
-- **Roadmap:** `docs/plan-sunat.md`. Each phase gets its own `docs/plan-<phase>.md`.
+- **Roadmap:** `docs/plan-sunat.md`. Each phase gets its own `docs/plan-sunat-<phase>.md`.
 - The library is Python. This repo is public.
 - **Contract with the ERP:** the ERP's coordinator owns the port it consumes, and sends it here as
   `docs/contract-erp.md`. If code and contract disagree, stop and say so; don't change the contract on your own.

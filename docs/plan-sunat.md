@@ -1,9 +1,19 @@
 # Roadmap: mk-sunat-api
 
 A record of what was decided, measured and left open while exploring how to get documents from SUNAT. Each phase has
-its own `docs/plan-<phase>.md`; the first one is `docs/plan-fetch.md`. The public surface is `docs/contract-erp.md`.
+its own `docs/plan-sunat-<phase>.md`. The public surface is `docs/contract-erp.md`.
 
 This repo is public: no real RUC, name, address, document number or account detail goes in it.
+
+## Phases
+
+| Phase | Plan | What | Status |
+| --- | --- | --- | --- |
+| 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Next |
+| 2 | not written | RUC and branch (anexo) lookup from SUNAT's padrón files | Waits for phase 1 |
+| 3 | not written | Exchange rate of the day | Waits for phase 1 |
+| 4 | not written | SIRE purchase and sales registers | Waits for phase 1 |
+| 5 | not written | The SOL route as the second provider, off by default | Waits for phase 1 |
 
 ## Decisions
 
