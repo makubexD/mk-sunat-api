@@ -7,12 +7,22 @@ import pytest
 
 from mk_sunat import padron
 from mk_sunat.errors import SourceChanged
-from mk_sunat.padron import Contribuyente, leer_padron_ruc
+from mk_sunat.padron import (
+    Contribuyente,
+    LocalAnexo,
+    leer_padron_anexo,
+    leer_padron_ruc,
+)
 
 CABECERA_RUC = (
     "RUC|NOMBRE O RAZÓN SOCIAL|ESTADO DEL CONTRIBUYENTE|CONDICIÓN DE DOMICILIO|"
     "UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|INTERIOR|"
     "LOTE|DEPARTAMENTO|MANZANA|KILÓMETRO|"
+)
+# The real anexo header starts with a space.
+CABECERA_ANEXO = (
+    " RUC|UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|"
+    "KILÓMETRO|INTERIOR|LOTE|DEPARTAMENTO|MANZANA|"
 )
 SECRET = "EJEMPLO ÑANDÚ S.A.C."
 
@@ -187,3 +197,56 @@ def test_a_truncated_zip_is_refused(keep: float) -> None:
     data = make_padron(*[fila_ruc()] * 50).getvalue()
     with pytest.raises(SourceChanged, match="damaged"):
         read_ruc(io.BytesIO(data[: int(len(data) * keep)]))
+
+
+def read_anexo(*lines: str) -> list[LocalAnexo]:
+    return list(leer_padron_anexo(make_padron(*lines, header=CABECERA_ANEXO)))
+
+
+def fila_anexo(ruc: str = "20000000001") -> str:
+    return f"{ruc}|" + "|".join(f"v{n}" for n in range(1, 12)) + "|"
+
+
+def test_anexo_rows_of_one_ruc_are_all_read() -> None:
+    """Step 5: two rows of the same RUC give two LocalAnexo."""
+    rows = read_anexo(fila_anexo(), fila_anexo())
+    assert [row.ruc for row in rows] == ["20000000001", "20000000001"]
+
+
+def test_anexo_columns_land_in_their_fields() -> None:
+    """Step 5: the anexo file has its own column order."""
+    row = read_anexo(fila_anexo())[0]
+    assert (row.ubigeo, row.tipo_via, row.nombre_via) == ("v1", "v2", "v3")
+    assert (row.codigo_zona, row.tipo_zona, row.numero) == ("v4", "v5", "v6")
+    assert (row.kilometro, row.interior, row.lote) == ("v7", "v8", "v9")
+    assert (row.departamento, row.manzana) == ("v10", "v11")
+
+
+def test_anexo_dash_is_empty() -> None:
+    """Step 5: "-" becomes ""."""
+    row = read_anexo("20000000001|150101|" + "-|" * 10)[0]
+    assert (row.ubigeo, row.tipo_via, row.manzana) == ("150101", "", "")
+
+
+def test_anexo_refuses_the_ruc_header() -> None:
+    """Step 5: the RUC file's header raises SourceChanged."""
+    with pytest.raises(SourceChanged, match="header"):
+        list(leer_padron_anexo(make_padron(fila_ruc())))
+
+
+def test_anexo_wrong_field_count_is_refused() -> None:
+    """Step 5: a wrong field count raises SourceChanged."""
+    with pytest.raises(SourceChanged, match="number of fields"):
+        read_anexo(fila_anexo().removesuffix("v11|"))
+
+
+def test_anexo_row_without_a_ruc_is_skipped() -> None:
+    """Step 5: a row with a bad RUC is skipped."""
+    assert len(read_anexo(fila_anexo("EJEMPLOMALO"), fila_anexo())) == 1
+
+
+def test_anexo_has_its_own_size_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Step 5: the anexo file's size cap raises SourceChanged."""
+    monkeypatch.setattr(padron, "_MAX_ANEXO_BYTES", 50)
+    with pytest.raises(SourceChanged, match="too large"):
+        read_anexo(fila_anexo())

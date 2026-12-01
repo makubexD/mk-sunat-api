@@ -13,6 +13,7 @@ from mk_sunat.errors import SourceChanged
 
 # The size caps are about four times the files measured on 2026-12-01.
 _MAX_RUC_BYTES = 6_400_000_000
+_MAX_ANEXO_BYTES = 200_000_000
 _MAX_LINE_BYTES = 1024
 # The real files have fewer than 10 rows with a bad RUC; many more means damage.
 _MAX_SKIPPED_ROWS = 100
@@ -32,6 +33,11 @@ _CABECERA_RUC = (
     "RUC|NOMBRE O RAZÓN SOCIAL|ESTADO DEL CONTRIBUYENTE|CONDICIÓN DE DOMICILIO|"
     "UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|INTERIOR|"
     "LOTE|DEPARTAMENTO|MANZANA|KILÓMETRO|"
+)
+# Not the RUC file's column order.
+_CABECERA_ANEXO = (
+    "RUC|UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|"
+    "KILÓMETRO|INTERIOR|LOTE|DEPARTAMENTO|MANZANA|"
 )
 
 
@@ -56,6 +62,24 @@ class Contribuyente:
     kilometro: str
 
 
+@dataclass(frozen=True, slots=True)
+class LocalAnexo:
+    """One branch from the anexo padrón. An empty value is ``""``."""
+
+    ruc: str
+    ubigeo: str
+    tipo_via: str
+    nombre_via: str
+    codigo_zona: str
+    tipo_zona: str
+    numero: str
+    kilometro: str
+    interior: str
+    lote: str
+    departamento: str
+    manzana: str
+
+
 def leer_padron_ruc(archivo: IO[bytes]) -> Iterator[Contribuyente]:
     """Yield the rows of ``padron_reducido_ruc.zip``.
 
@@ -67,6 +91,18 @@ def leer_padron_ruc(archivo: IO[bytes]) -> Iterator[Contribuyente]:
     """
     for campos in _leer_filas(archivo, _CABECERA_RUC, _MAX_RUC_BYTES):
         yield Contribuyente(*campos)
+
+
+def leer_padron_anexo(archivo: IO[bytes]) -> Iterator[LocalAnexo]:
+    """Yield the rows of ``padron_reducido_local_anexo.zip``, several per RUC.
+
+    It blocks and fails the same way as :func:`leer_padron_ruc`.
+
+    Raises:
+        SourceChanged: The file doesn't have the known layout, or breaks a limit.
+    """
+    for campos in _leer_filas(archivo, _CABECERA_ANEXO, _MAX_ANEXO_BYTES):
+        yield LocalAnexo(*campos)
 
 
 def _leer_filas(
