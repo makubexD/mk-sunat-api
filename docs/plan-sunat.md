@@ -10,7 +10,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | Phase | Plan | What | Status |
 | --- | --- | --- | --- |
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
-| 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files | In progress |
+| 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files; release `v0.2.0` | Done (the ERP coordinator tags `v0.2.0`) |
 | 3 | not written | Exchange rate of the day | Not started |
 | 4 | not written | SIRE purchase and sales registers | Not started |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
@@ -63,6 +63,24 @@ This repo is public: no real RUC, name, address, document number or account deta
   value.
 - 5 RUC lines have one field too many; in each, a value holds `\|`. No anexo line has a wrong field count.
 - The first field isn't 11 digits in 1 RUC line and 9 anexo lines.
+
+## Left from phase 2 (review, 2026-12-01)
+
+For the ERP coordinator to decide, since each adds to the contract:
+
+- List the fields of `Contribuyente`, `LocalAnexo` and `PadronMatch` in §2, and say they are frozen dataclasses.
+- Say which `descargado_at` to pass when the two zips were refreshed at different times (the older one is the safe
+  choice).
+- Say in §3 that the readers raise `SourceChanged` after more than 100 rows without a RUC.
+
+Not built, all low severity:
+
+- Cap the zip's own size before opening it: `zipfile` reads the whole index before the one-file check.
+- A `SourceChanged` raised mid-file keeps the current row in its traceback frames, which an error tracker that records
+  local variables would upload.
+- Text fields from the padrón may hold control characters.
+- The guía message still says "invalid tipo", though the error is now `NotDownloadable`.
+- The new compression limit (20 to 1) has not been run on the real files. The sizes above give about 4 to 1.
 
 ## Open questions
 
