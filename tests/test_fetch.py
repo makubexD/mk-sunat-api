@@ -146,8 +146,29 @@ async def test_cancellation_propagates() -> None:
         ),
         (SunatConfig(), TWO_KINDS, AuthFailed, "API key"),
         (SunatConfig(perunio_api_key=SecretStr("")), TWO_KINDS, AuthFailed, "API key"),
+        (CONFIG, frozenset({FileKind.pdf, "otro"}), ValueError, "kinds"),
+        (
+            SunatConfig(perunio_api_key=SecretStr("synthetic-key\n")),
+            TWO_KINDS,
+            AuthFailed,
+            "key",
+        ),
+        (
+            SunatConfig(perunio_api_key=SecretStr("synthetic-ñ")),
+            TWO_KINDS,
+            AuthFailed,
+            "key",
+        ),
     ],
-    ids=["no-kinds", "sol-only", "no-key", "empty-key"],
+    ids=[
+        "no-kinds",
+        "sol-only",
+        "no-key",
+        "empty-key",
+        "unknown-kind",
+        "newline",
+        "non-ascii",
+    ],
 )
 async def test_bad_call_sends_no_request(
     cfg: SunatConfig,

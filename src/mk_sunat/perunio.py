@@ -2,6 +2,8 @@
 
 import hashlib
 import re
+from collections.abc import Generator
+from dataclasses import dataclass
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
@@ -49,6 +51,28 @@ _ERRORS_BY_CODE: dict[tuple[int, str], type[SunatError]] = {
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
+class _BearerAuth(httpx.Auth):
+    """Sets the key on the request. As the request's auth, it replaces the client's own."""
+
+    def __init__(self, api_key: SecretStr) -> None:
+        self._api_key = api_key
+
+    def auth_flow(
+        self, request: httpx.Request
+    ) -> Generator[httpx.Request, httpx.Response]:
+        request.headers["Authorization"] = f"Bearer {self._api_key.get_secret_value()}"
+        yield request
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """A complete 200 answer."""
+
+    content: bytes
+    disposition: str
+    credits_header: str
+
+
 class _ErrorDetail(BaseModel):
     codigo: str
 
@@ -81,31 +105,11 @@ async def download_file(
         f"{BASE_URL}/{_REGISTROS[key.modo]}/{key.ruc_emisor}/{key.tipo}"
         f"/{key.serie}/{key.numero}/{kind.value}"
     )
-    headers = {"Authorization": f"Bearer {api_key.get_secret_value()}"}
-    status: int | None = None
-    failure: SunatError | None = None
-    try:
-        async with client.stream(
-            "GET", url, headers=headers, follow_redirects=False
-        ) as response:
-            status = response.status_code
-            if status != httpx.codes.OK:
-                failure = await _error_for(response)
-            else:
-                content = await _read_capped(response)
-                disposition = response.headers.get("Content-Disposition", "")
-                credits_header = response.headers.get(CREDITS_HEADER, "")
-    except httpx.HTTPError as error:
-        # An error status already says what happened, whatever fails after it.
-        if failure is None:
-            never_sent = status is None and isinstance(error, _NEVER_SENT)
-            # The httpx error holds the request and its key, so it is not chained.
-            raise ProviderUnavailable(
-                f"Perunio request failed: {type(error).__name__}",
-                may_have_billed=not never_sent,
-            ) from None
-    if failure is not None:
-        raise failure
+    answer = await _exchange(client, api_key, url)
+    # Raised here, so the traceback keeps no frame that holds the request or its key.
+    if isinstance(answer, SunatError):
+        raise answer
+    content = answer.content
 
     start = content.removeprefix(_UTF8_BOM).lstrip()
     if not start.startswith(_SIGNATURES[kind]):
@@ -114,11 +118,60 @@ async def download_file(
         )
     file = DocFile(
         kind=kind,
-        filename=_name_from(disposition) or _fallback_name(key, kind, start),
+        filename=_filename(answer.disposition, key, kind, start),
         content=content,
         sha256=hashlib.sha256(content).hexdigest(),
     )
-    return file, _header_count(credits_header)
+    return file, _header_count(answer.credits_header)
+
+
+async def _exchange(
+    client: httpx.AsyncClient, api_key: SecretStr, url: str
+) -> _Answer | SunatError:
+    """Send the one request. A failure is returned, not raised."""
+    status: int | None = None
+    failure: SunatError | None = None
+    try:
+        # Compression is refused: a small compressed body could expand far past the size cap.
+        async with client.stream(
+            "GET",
+            url,
+            headers={"Accept-Encoding": "identity"},
+            auth=_BearerAuth(api_key),
+            follow_redirects=False,
+        ) as response:
+            status = response.status_code
+            if status != httpx.codes.OK:
+                failure = await _error_for(response)
+            elif _is_compressed(response):
+                failure = SourceChanged(
+                    "Perunio compressed its answer", may_have_billed=True
+                )
+            elif (content := await _read_capped(response, MAX_FILE_BYTES)) is None:
+                failure = SourceChanged(
+                    "Perunio's file is too large", may_have_billed=True
+                )
+            else:
+                answer = _Answer(
+                    content=content,
+                    disposition=response.headers.get("Content-Disposition", ""),
+                    credits_header=response.headers.get(CREDITS_HEADER, ""),
+                )
+    except httpx.HTTPError as error:
+        # An error status already says what happened, whatever fails after it.
+        if failure is None:
+            never_sent = status is None and isinstance(error, _NEVER_SENT)
+            # Built, not raised: the httpx error holds the request and its key.
+            failure = ProviderUnavailable(
+                f"Perunio request failed: {type(error).__name__}",
+                may_have_billed=not never_sent,
+            )
+    return failure if failure is not None else answer
+
+
+def _is_compressed(response: httpx.Response) -> bool:
+    encoding: str = response.headers.get("Content-Encoding", "identity")
+    return encoding.lower() != "identity"
 
 
 def _header_count(value: str) -> int | None:
@@ -143,27 +196,28 @@ async def _error_for(response: httpx.Response) -> SunatError:
 
 async def _read_error_code(response: httpx.Response) -> str | None:
     """Return the error body's code, or None when it is unreadable or not a plain code."""
-    body = bytearray()
-    try:
-        async for chunk in response.aiter_bytes():
-            body += chunk
-            if len(body) > MAX_ERROR_BYTES:
-                return None
-    except httpx.HTTPError:
+    if _is_compressed(response):
         return None
     try:
-        code = _ErrorBody.model_validate_json(bytes(body)).error.codigo
+        body = await _read_capped(response, MAX_ERROR_BYTES)
+    except httpx.HTTPError:
+        return None
+    if body is None:
+        return None
+    try:
+        code = _ErrorBody.model_validate_json(body).error.codigo
     except ValidationError:
         return None
     return code if _ERROR_CODE.fullmatch(code) else None
 
 
-async def _read_capped(response: httpx.Response) -> bytes:
+async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
+    """Return the body, or None when it is larger than the limit."""
     body = bytearray()
     async for chunk in response.aiter_bytes():
         body += chunk
-        if len(body) > MAX_FILE_BYTES:
-            raise SourceChanged("Perunio's file is too large", may_have_billed=True)
+        if len(body) > limit:
+            return None
     return bytes(body)
 
 
@@ -176,9 +230,14 @@ def _name_from(disposition: str) -> str | None:
     return name if _SAFE_NAME.fullmatch(name) else None
 
 
-def _fallback_name(key: DocKey, kind: FileKind, start: bytes) -> str:
-    stem = f"{key.ruc_emisor}-{key.tipo}-{key.serie}-{key.numero}"
-    if kind is not FileKind.cdr:
-        return f"{stem}.{kind.value}"
-    extension = "zip" if start.startswith(_ZIP_MAGIC) else "xml"
-    return f"R-{stem}.{extension}"
+def _filename(disposition: str, key: DocKey, kind: FileKind, start: bytes) -> str:
+    """Perunio's name when it is safe and fits the file, else one built from the key."""
+    extension = kind.value
+    if kind is FileKind.cdr:
+        extension = "zip" if start.startswith(_ZIP_MAGIC) else "xml"
+    name = _name_from(disposition)
+    # The extension must match: whoever serves the file may pick its type from it.
+    if name is not None and name.lower().endswith(f".{extension}"):
+        return name
+    prefix = "R-" if kind is FileKind.cdr else ""
+    return f"{prefix}{key.ruc_emisor}-{key.tipo}-{key.serie}-{key.numero}.{extension}"

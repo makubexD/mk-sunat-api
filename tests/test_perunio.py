@@ -1,5 +1,6 @@
 """Steps 5 and 6: downloading one file from Perunio."""
 
+import gzip
 import hashlib
 import json
 import traceback
@@ -376,3 +377,88 @@ async def test_errors_never_show_the_key_or_the_body(handler: Handler) -> None:
     shown = str(caught.value) + "".join(traceback.format_exception(caught.value))
     assert API_KEY.get_secret_value() not in shown
     assert MENSAJE not in shown
+
+
+class RawBody(httpx.AsyncByteStream):
+    """A body sent as is, so the mock doesn't decode it while building the response."""
+
+    def __init__(self, content: bytes) -> None:
+        self.content = content
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.content
+
+
+@pytest.mark.parametrize(
+    ("status", "error_class", "may_have_billed"),
+    [
+        (200, SourceChanged, True),
+        (403, AuthFailed, False),
+        (500, ProviderUnavailable, False),
+    ],
+)
+async def test_compressed_answer_is_not_decoded(
+    status: int, error_class: type[SunatError], may_have_billed: bool
+) -> None:
+    """Review: a compressed body is refused unread, so it can't expand past the caps."""
+    body = gzip.compress(gzip.compress(error_body("CUOTA_AGOTADA")))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Accept-Encoding"] == "identity"
+        return httpx.Response(
+            status, headers={"Content-Encoding": "gzip, gzip"}, stream=RawBody(body)
+        )
+
+    with pytest.raises(error_class) as caught:
+        await download(handler)
+
+    assert caught.value.may_have_billed is may_have_billed
+
+
+async def test_client_auth_does_not_replace_the_key() -> None:
+    """Review: a caller client's own auth is not sent to Perunio."""
+    handler, requests = answering()
+    transport = httpx.MockTransport(handler)
+
+    async with httpx.AsyncClient(
+        transport=transport, auth=("otro", "ejemplo")
+    ) as client:
+        await download_file(client, API_KEY, make_key(), FileKind.pdf)
+
+    assert requests[0].headers["Authorization"] == "Bearer synthetic-key"
+
+
+@pytest.mark.parametrize("handler", [rejecting, failing])
+async def test_errors_keep_no_request(handler: Handler) -> None:
+    """Review: no chained error or library frame holds the key."""
+    with pytest.raises(SunatError) as caught:
+        await download(handler)
+
+    assert caught.value.__context__ is None
+    frame_locals = [
+        repr(frame.f_locals)
+        for frame, _ in traceback.walk_tb(caught.value.__traceback__)
+        if frame.f_globals["__name__"].startswith("mk_sunat")
+    ]
+    assert frame_locals
+    assert all(API_KEY.get_secret_value() not in shown for shown in frame_locals)
+
+
+@pytest.mark.parametrize(
+    ("kind", "content", "sent", "kept"),
+    [
+        (FileKind.pdf, PDF, "ejemplo.html", "20000000001-01-F001-7.pdf"),
+        (FileKind.xml, b"<ejemplo/>", "ejemplo.svg", "20000000001-01-F001-7.xml"),
+        (FileKind.cdr, b"<ejemplo/>", "ejemplo.zip", "R-20000000001-01-F001-7.xml"),
+        (FileKind.pdf, PDF, "EJEMPLO.PDF", "EJEMPLO.PDF"),
+    ],
+)
+async def test_name_is_kept_only_with_the_right_extension(
+    kind: FileKind, content: bytes, sent: str, kept: str
+) -> None:
+    """Review: Perunio can't choose an extension that doesn't fit the file."""
+    handler, _ = answering(content, headers={"Content-Disposition": f"filename={sent}"})
+
+    file, _ = await download(handler, kind=kind)
+
+    assert file.filename == kept

@@ -50,13 +50,15 @@ async def download(api_key: str) -> None:
 ```
 
 `modo` is `"recibido"` for a purchase and `"emitido"` for a sale. Pass `client=` to use your own
-`httpx.AsyncClient`; the library leaves it open.
+`httpx.AsyncClient`; the library leaves it open. Give it no default headers or cookies that hold credentials: `httpx`
+would send them to Perunio. The library sets its own `Authorization` for each request.
 
 Files come one at a time, in the order `pdf`, `xml`, `cdr`, and the first failure ends the call.
 `timeout_seconds` (default 20) covers the whole call, all files together.
 
 The files and names come from Perunio. The library checks their size (10 MiB at most), their first bytes and the
-characters of the name, but doesn't parse them. Treat them as untrusted input.
+characters and extension of the name, but doesn't parse them. Treat them as untrusted input: parse XML with external
+entities and DTDs off, and before opening a CDR zip limit its entry count and unpacked size and check entry paths.
 
 ## Billing
 
@@ -67,9 +69,10 @@ Perunio charges each successful download.
 - **`error.paid_files`:** the files this call had already downloaded, and been charged for, before it failed. Save
   them, and ask only for the missing kinds.
 - **`error.may_have_billed`:** whether the request that failed may have been charged too. It is `False` when the
-  request never left or Perunio answered with an error status. It is `True` when the request may have reached
-  Perunio and no complete, usable answer was read: a timeout, a dropped connection, or a file that is too large or
-  isn't the kind asked for. It doesn't cover `paid_files`.
+  request never left (a connection that failed or timed out) or Perunio answered with an error status. It is `True`
+  when the request may have reached Perunio and no complete, usable answer was read: a later timeout, a dropped
+  connection, or a file that is compressed, too large or not the kind asked for. When the whole call exceeds
+  `timeout_seconds`, it is always `True`. It doesn't cover `paid_files`.
 - **A call you cancel** raises `CancelledError`, with neither field: files already downloaded are lost, and may have
   been charged.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
@@ -90,7 +93,7 @@ All of these are subclasses of `SunatError`.
 | `InvalidRuc` | Not raised yet |
 
 `DocKey` raises pydantic's `ValidationError` for a wrong Python type or an unknown `modo`. `fetch_document` raises
-`ValueError` for empty `kinds`, or when `providers` doesn't include `"perunio"`.
+`ValueError` for empty or unknown `kinds`, or when `providers` doesn't include `"perunio"`.
 
 ## Development
 

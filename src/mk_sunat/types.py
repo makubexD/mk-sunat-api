@@ -18,6 +18,7 @@ from mk_sunat.errors import InvalidKey
 _RUC_PATTERN = re.compile(r"[0-9]{11}")
 _RUC_WEIGHTS = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 _SERIE_PATTERN = re.compile(r"[A-Z0-9]{4}")
+_MAX_NUMERO = 99_999_999  # a correlativo has at most 8 digits
 # factura, boleta, nota de crédito, nota de débito, guía de remisión
 _TIPOS = frozenset({"01", "03", "07", "08", "09"})
 
@@ -69,7 +70,7 @@ class DocKey(_Frozen):
             ("ruc_emisor", _is_valid_ruc(self.ruc_emisor)),
             ("tipo", self.tipo in _TIPOS),
             ("serie", _SERIE_PATTERN.fullmatch(self.serie) is not None),
-            ("numero", self.numero >= 1),
+            ("numero", 1 <= self.numero <= _MAX_NUMERO),
         )
         for field, is_valid in checks:
             if not is_valid:

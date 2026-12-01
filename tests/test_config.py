@@ -19,10 +19,11 @@ def test_defaults() -> None:
     assert config.timeout_seconds == 20
 
 
-def test_zero_timeout_is_refused() -> None:
-    """Step 4: the timeout must be greater than 0."""
+@pytest.mark.parametrize("timeout", [0, float("inf")])
+def test_unusable_timeout_is_refused(timeout: float) -> None:
+    """Step 4: the timeout must be greater than 0 and finite."""
     with pytest.raises(ValidationError, match="timeout_seconds"):
-        SunatConfig(timeout_seconds=0)
+        SunatConfig(timeout_seconds=timeout)
 
 
 def test_unknown_provider_is_refused() -> None:

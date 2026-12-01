@@ -1,6 +1,7 @@
 """Download the files of one document."""
 
 import asyncio
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -12,6 +13,8 @@ from mk_sunat.perunio import download_file
 from mk_sunat.types import DocFile, DocKey, Fetched, FileKind
 
 _DEFAULT_KINDS = frozenset({FileKind.pdf})
+# Visible ASCII: anything else can't go in a header, and the encoding error would show the key.
+_API_KEY = re.compile(r"[!-~]+")
 
 
 async def fetch_document(
@@ -30,17 +33,17 @@ async def fetch_document(
         client: Used and left open. Without it, one is created and closed here.
 
     Raises:
-        ValueError: ``kinds`` is empty, or no configured provider is supported.
+        ValueError: ``kinds`` is empty or unknown, or no configured provider is supported.
         SunatError: The first failed download. Its ``paid_files`` holds the files already
             downloaded, and ``may_have_billed`` says whether the failed one may be charged.
     """
-    if not kinds:
-        raise ValueError("kinds must not be empty")
+    if not kinds or not kinds <= set(FileKind):
+        raise ValueError("kinds must be a non-empty set of FileKind")
     if "perunio" not in cfg.providers:
         raise ValueError("providers must include 'perunio', the only supported one")
     api_key = cfg.perunio_api_key
-    if api_key is None or not api_key.get_secret_value():
-        raise AuthFailed("the Perunio API key is missing")
+    if api_key is None or not _API_KEY.fullmatch(api_key.get_secret_value()):
+        raise AuthFailed("the Perunio API key is missing or malformed")
 
     ordered = [kind for kind in FileKind if kind in kinds]
     if client is not None:

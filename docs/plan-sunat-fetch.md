@@ -220,6 +220,18 @@ Files: `README.md`, `docs/contract-erp.md`.
 
 Test: `uv run pytest -q --cov && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv build`
 
+## Review amendments (finish review, 2026-12-01)
+
+These tighten the steps above and win over them:
+
+- Step 3: `numero` is at most 99999999.
+- Step 4: `timeout_seconds` is finite.
+- Step 5: the key is set through a per-request `httpx.Auth`. The request sends `Accept-Encoding: identity`; a 200
+  with another `Content-Encoding` is `SourceChanged` (billed True) and a compressed error body is unreadable. The
+  `Content-Disposition` name is kept only when its extension fits the file.
+- Step 6: errors are raised outside the `except`, with no chained httpx error.
+- Step 7: unknown `kinds` raise `ValueError`; a key that isn't visible ASCII is `AuthFailed`, before any request.
+
 ## Release (the ERP coordinator, not a lane step)
 
 When the coordinator sees this plan's PR merged, it tags that `main` commit `v0.1.0` and pushes the tag. Nothing is

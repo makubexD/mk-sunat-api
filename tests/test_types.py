@@ -76,7 +76,9 @@ def test_invalid_serie_is_refused(serie: str) -> None:
         make_key(serie=serie)
 
 
-@pytest.mark.parametrize(("field", "value"), [("tipo", "02"), ("numero", 0)])
+@pytest.mark.parametrize(
+    ("field", "value"), [("tipo", "02"), ("numero", 0), ("numero", 100_000_000)]
+)
 def test_invalid_tipo_or_numero_is_refused(field: str, value: object) -> None:
     """Step 3: a bad tipo or numero raises InvalidKey naming it."""
     with pytest.raises(InvalidKey, match=field):

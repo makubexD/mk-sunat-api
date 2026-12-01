@@ -18,4 +18,4 @@ class SunatConfig(BaseModel):
     sol_ruc: SecretStr | None = None
     sol_user: SecretStr | None = None
     sol_password: SecretStr | None = None
-    timeout_seconds: float = Field(default=20, gt=0)
+    timeout_seconds: float = Field(default=20, gt=0, allow_inf_nan=False)
