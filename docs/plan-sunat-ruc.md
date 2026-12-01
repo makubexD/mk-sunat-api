@@ -165,6 +165,13 @@ in Steps 4 to 6, fixed with a synthetic test first. Then delete `.secrets/padron
 
 Test: `uv run pytest -q tests/test_padron.py`, and `git status --short` shows only this plan.
 
+Result (2026-12-01, on Step 1's files; peak memory is the whole process):
+
+| File | Rows | Empty address | Seconds | Peak memory |
+| --- | --- | --- | --- | --- |
+| anexo | 781,770 | 0 | 7.9 | 41 MB |
+| RUC | 18,560,772 | 15,830,125 | 249.1 | 41 MB |
+
 ## Step 8: `lookup_ruc` `[worker]`
 
 **Gate:** run only when the ERP coordinator has accepted Step 2's proposal, or the owner says to go ahead. Otherwise
