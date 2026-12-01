@@ -182,3 +182,26 @@ def _separar(linea: str, columnas: int) -> list[str]:
         raise SourceChanged("padrón: a line has the wrong number of fields")
     limpios = (campo.strip() for campo in campos)
     return ["" if campo == "-" else campo for campo in limpios]
+
+
+def componer_direccion(fila: Contribuyente | LocalAnexo) -> str:
+    """Join a row's address columns into one line, without district or ubigeo."""
+    partes = (
+        _unir(fila.tipo_via, fila.nombre_via),
+        _etiquetar("NRO.", fila.numero),
+        _etiquetar("KM.", fila.kilometro),
+        _etiquetar("MZ.", fila.manzana),
+        _etiquetar("LOTE", fila.lote),
+        _etiquetar("DPTO.", fila.departamento),
+        _etiquetar("INT.", fila.interior),
+        _unir(fila.codigo_zona, fila.tipo_zona),
+    )
+    return _unir(*partes)
+
+
+def _unir(*partes: str) -> str:
+    return " ".join(parte for parte in partes if parte)
+
+
+def _etiquetar(etiqueta: str, valor: str) -> str:
+    return f"{etiqueta} {valor}" if valor else ""

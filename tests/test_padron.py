@@ -10,6 +10,7 @@ from mk_sunat.errors import SourceChanged
 from mk_sunat.padron import (
     Contribuyente,
     LocalAnexo,
+    componer_direccion,
     leer_padron_anexo,
     leer_padron_ruc,
 )
@@ -250,3 +251,51 @@ def test_anexo_has_its_own_size_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(padron, "_MAX_ANEXO_BYTES", 50)
     with pytest.raises(SourceChanged, match="too large"):
         read_anexo(fila_anexo())
+
+
+def make_local(**valores: str) -> LocalAnexo:
+    vacio = dict.fromkeys(LocalAnexo.__slots__, "")
+    return LocalAnexo(**(vacio | valores))
+
+
+def test_a_full_address_keeps_the_part_order() -> None:
+    """Step 6: every part appears, in the plan's order."""
+    local = make_local(
+        tipo_via="AV.",
+        nombre_via="EJEMPLO",
+        numero="100",
+        kilometro="2",
+        manzana="B",
+        lote="3",
+        departamento="401",
+        interior="5",
+        codigo_zona="URB.",
+        tipo_zona="MODELO",
+        ubigeo="150101",
+    )
+    assert componer_direccion(local) == (
+        "AV. EJEMPLO NRO. 100 KM. 2 MZ. B LOTE 3 DPTO. 401 INT. 5 URB. MODELO"
+    )
+
+
+@pytest.mark.parametrize(
+    ("valores", "expected"),
+    [
+        ({}, ""),
+        (
+            {"tipo_via": "AV.", "nombre_via": "EJEMPLO", "numero": "100"},
+            "AV. EJEMPLO NRO. 100",
+        ),
+        ({"tipo_zona": "MODELO"}, "MODELO"),
+        ({"nombre_via": "EJEMPLO", "codigo_zona": "URB."}, "EJEMPLO URB."),
+    ],
+)
+def test_empty_parts_leave_no_gap(valores: dict[str, str], expected: str) -> None:
+    """Step 6: empty values add no label and no extra space."""
+    assert componer_direccion(make_local(**valores)) == expected
+
+
+def test_a_taxpayer_row_has_the_same_address() -> None:
+    """Step 6: a Contribuyente composes its address the same way."""
+    line = fila_ruc().replace("HABIDO|-|-|-|", "HABIDO|-|JR.|EJEMPLO|")
+    assert componer_direccion(read_ruc(make_padron(line))[0]) == "JR. EJEMPLO"
