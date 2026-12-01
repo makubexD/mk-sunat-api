@@ -1,5 +1,24 @@
+# Secrets and real data (this repo is public)
 .secrets/
 descargas/
-.venv/
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Python (sigil python/py-git)
 __pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
 .coverage
+coverage.xml
+htmlcov/

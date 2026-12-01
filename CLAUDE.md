@@ -1,6 +1,7 @@
 # mk-sunat-api
 
-A standalone Python library for SUNAT (Peru's tax authority). It covers:
+A standalone Python library for SUNAT (Peru's tax authority). Its scope, delivered by the phases in
+`docs/plan-sunat.md`:
 
 - downloading invoice files;
 - the SIRE purchase and sales registers;
@@ -11,7 +12,8 @@ A standalone Python library for SUNAT (Peru's tax authority). It covers:
 Its first consumer is `mk-invoice-erp`, which uses it through a port. This repo imports nothing from any application.
 
 - **Roadmap:** `docs/plan-sunat.md`. Each phase gets its own `docs/plan-sunat-<phase>.md`.
-- The library is Python. This repo is public.
+- The library is Python. **This repo is public:** everything committed, commit messages and PR text included, is
+  visible to anyone.
 - **Contract with the ERP:** the ERP's coordinator owns the port it consumes, and sends it here as
   `docs/contract-erp.md`. If code and contract disagree, stop and say so; don't change the contract on your own.
 
@@ -28,6 +30,9 @@ uv run pytest -q --cov                                 # full suite: once, befor
 
 Add a dependency only when the plan step says so, through the `py-add-package` skill, which vets it first.
 
+Changes reach `main` through a pull request. CI (`.github/workflows/ci.yml`) runs lint, format, types and tests on
+Python 3.12 and 3.14. Change a workflow in its own change, never inside a feature PR.
+
 ## Design rules
 
 - **Official routes first.** The order is:
@@ -35,8 +40,8 @@ Add a dependency only when the plan step says so, through the `py-add-package` s
   2. Otherwise use a provider's API (Perunio).
   3. Otherwise use SOL portal endpoints or a browser robot. These are unofficial and must sit behind a config switch
      that is off by default.
-- **One port per need, adapters chosen by config.** Examples are `Descargador`, `Emisor`, `ConsultaRuc` and
-  `TipoCambio`. The caller never names a concrete adapter.
+- **Providers are chosen by config.** The caller never names a concrete adapter. A shared port for a need comes with
+  its second provider, not before.
 - **Build only what the step asks.** Add no option, parameter or adapter without a caller today, and no abstraction
   before its second real use. Prefer a function to a class, and the standard library to a dependency.
 - **Inputs and outputs are typed:** frozen dataclasses inside the library and pydantic models at the edge (SUNAT
@@ -60,8 +65,8 @@ Add a dependency only when the plan step says so, through the `py-add-package` s
 
 ## Tests
 
-- Tests never call SUNAT or a provider. Fake at the HTTP transport (`httpx.MockTransport`) with recorded, anonymised
-  payloads.
+- Tests never call SUNAT or a provider. Fake at the HTTP transport (`httpx.MockTransport`) with synthetic payloads
+  shaped like the provider's documented answers.
 - A live check against SUNAT is its own plan step, marked inline, and runs only with the owner present.
 - Every test docstring starts with the requirement or step it proves.
 - New behaviour comes with its test in the same change. Never delete, skip or weaken a test to get to green.
