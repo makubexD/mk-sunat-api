@@ -57,6 +57,9 @@ Behavior the ERP relies on:
   only when `cfg.sol_enabled` is true (off by default, secondary query-only SOL user). The Drive cache is the ERP's,
   checked before calling this. A provider that answers "not found" ends the search (the document does not exist);
   one that is unavailable passes to the next.
+- `fetch_document` downloads one file per kind, one after another, in the order `pdf`, `xml`, `cdr`. The first
+  failure ends the call. `cfg.timeout_seconds` covers the whole call, all files together.
+- On Perunio, tipo `"09"` raises `InvalidKey`: it doesn't serve guías.
 - `lookup_ruc` validates the RUC check digit before any network call.
 - `exchange_rate` returns SUNAT's published rate (the one used for tax purposes). For a day with no publication
   (weekend, holiday) it returns the latest earlier one and says so in `published_for`.
@@ -65,7 +68,11 @@ Behavior the ERP relies on:
 
 ## 4. Errors
 
-One base class `SunatError`. The ERP maps each subclass to a reply or a retry; anything else is a bug.
+One base class `SunatError`. The ERP maps each subclass to a reply or a retry; anything else is a bug. Every error
+has two fields:
+
+- `may_have_billed` (bool): the provider may have charged for the request that failed.
+- `paid_files` (tuple of `DocFile`): the files already downloaded, and charged, earlier in the same call.
 
 | Error | Meaning | ERP reaction |
 | --- | --- | --- |
@@ -95,12 +102,19 @@ never reads one.
 
 Open, to settle before E2 starts:
 
-1. Distribution: the ERP installs a pinned git tag, so this repo needs a remote. Decided 2026-12-01: a public GitHub
-   repo.
+1. **Closed.** Distribution: the ERP installs a pinned git tag, so this repo needs a remote. Decided 2026-12-01: a
+   public GitHub repo.
 2. The RUC and anexo source (SUNAT's padrón, an official API, or Perunio), and whether `establishments` can be filled
-   without a SOL login.
+   without a SOL login. Checked 2026-12-01: Perunio's API has no taxpayer lookup. SUNAT publishes
+   `padron_reducido_ruc.zip` (396 MB zipped; name, status and address) and `padron_reducido_local_anexo.zip`
+   (14 MB zipped; branches).
 3. Registering a new anexo is a later addition (rare; see the ERP platform plan, catalog notes).
 
 Changelog:
 
 - 2026-11-30: first version (fetch by key, RUC and anexo lookup, exchange rate, registers).
+- `v0.1.0` (2026-12-01): fetch only, through Perunio. `lookup_ruc` (with `Taxpayer` and `Establishment`),
+  `exchange_rate`, `list_register` (with their types) and the SOL provider are not in it. `lookup_ruc` waits because
+  Perunio has no taxpayer lookup, the library can't download the 396 MB padrón per lookup, and it keeps no files. A
+  later phase decides who downloads and indexes it. Adds `may_have_billed` and `paid_files` (§4) and the
+  `fetch_document` details in §3.
