@@ -161,6 +161,8 @@ async def test_slow_source_is_unavailable() -> None:
         await lookup_ruc(config, RUC, source=source)
 
     assert caught.value.may_have_billed is False
+    assert caught.value.__context__ is None
+    assert caught.value.__cause__ is None
 
 
 @pytest.mark.parametrize(

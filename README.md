@@ -100,7 +100,9 @@ nothing and stores nothing:
 3. **Replace your rows only after a clean end.** A damaged download may fail only after the last row. Load into a
    staging table, say, and swap it in only when the iterator ends without an error. On an error, keep the old rows.
 4. **Look up** through a `PadronSource`: your class with `async def buscar(ruc)`, which returns a `PadronMatch`, or
-   `None` when you store no row for the RUC.
+   `None` when you store no row for the RUC. A `PadronMatch` holds `contribuyente` (the `Contribuyente` row),
+   `locales` (a tuple of its `LocalAnexo` rows) and `descargado_at` (with a timezone). `buscar` must not block the
+   event loop and must let cancellation through, or the timeout can't end it.
 
 ```python
 from collections.abc import Callable, Iterable
@@ -137,6 +139,9 @@ About the result:
 - `establishments` holds the RUC's anexo rows, and is empty when it has none. Their `codigo` and `tipo` are `None`:
   the padrón doesn't give them. A `ubigeo` that isn't 6 digits is `None`.
 - `timeout_seconds` covers the call to your source.
+- The files are read as cp1252. A very few of their lines are UTF-8, so the accented letters in those come out
+  garbled.
+- Text from the padrón is untrusted too, and may hold control characters: escape it when you log or show it.
 - Readers skip rows whose RUC isn't 11 digits, and raise `SourceChanged` after more than 100 of them.
 
 ## Errors

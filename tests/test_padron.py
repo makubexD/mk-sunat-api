@@ -181,6 +181,14 @@ def test_a_broken_limit_is_refused(
         read_ruc(make_padron(fila_ruc()))
 
 
+def test_a_too_compressed_member_is_refused() -> None:
+    """Review: a small download can't make the reader unpack far more than itself."""
+    archivo = make_zip(("padron.txt", b"0" * 100_000))
+
+    with pytest.raises(SourceChanged, match="compressed too much"):
+        read_ruc(archivo)
+
+
 def test_a_bad_crc_raises_while_iterating() -> None:
     """Step 4: corrupt data ends in an error, never in a silently short result."""
     text = f"{CABECERA_RUC}\n{fila_ruc()}\n".encode("cp1252")

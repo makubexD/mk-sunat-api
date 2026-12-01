@@ -14,7 +14,9 @@ from mk_sunat.errors import SourceChanged
 # The size caps are about four times the files measured on 2026-12-01.
 _MAX_RUC_BYTES = 6_400_000_000
 _MAX_ANEXO_BYTES = 200_000_000
-_MAX_LINE_BYTES = 1024
+_MAX_LINE_BYTES = 1024  # the newline included
+# The real files unpack about 4 to 1; a far higher ratio would make a small download cost minutes.
+_MAX_COMPRESSION_RATIO = 20
 # The real files have fewer than 10 rows with a bad RUC; many more means damage.
 _MAX_SKIPPED_ROWS = 100
 _ENCODING = "cp1252"
@@ -130,6 +132,8 @@ def _leer_zip(archivo: IO[bytes], cabecera: str, max_bytes: int) -> Iterator[lis
             raise SourceChanged("padrón: the zip is damaged or unsupported")
         if miembro.file_size > max_bytes:
             raise SourceChanged("padrón: the file is too large")
+        if miembro.file_size > _MAX_COMPRESSION_RATIO * max(miembro.compress_size, 1):
+            raise SourceChanged("padrón: the file is compressed too much")
         with comprimido.open(miembro) as texto:
             yield from _leer_texto(texto, cabecera, max_bytes)
 
@@ -161,8 +165,11 @@ def _leer_lineas(texto: IO[bytes], max_bytes: int) -> Iterator[str]:
         leidos += len(linea)
         if len(linea) > _MAX_LINE_BYTES:
             raise SourceChanged("padrón: a line is too long")
+        # zipfile stops at the declared size, checked above; this doesn't rely on it.
         if leidos > max_bytes:
             raise SourceChanged("padrón: the file is too large")
+        # shortcut: a very few real lines are UTF-8, and their non-ASCII letters come out
+        # garbled. The whole file is read as cp1252, which is what it mostly is.
         yield linea.removesuffix(b"\n").decode(_ENCODING, errors="replace")
 
 

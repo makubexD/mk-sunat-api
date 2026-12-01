@@ -33,7 +33,7 @@ All `pydantic` models are frozen. Amounts are `Decimal`, dates `datetime.date`, 
 | `FileKind` | enum `pdf`, `xml`, `cdr` |
 | `DocFile` | `kind`, `filename`, `content` (bytes), `sha256` |
 | `Fetched` | `key`, `files` (one per kind asked), `provider` (`"perunio"` or `"sol"`), `fetched_at`, `credits_left` (int or None, Perunio only) |
-| `Establishment` | `codigo` (`str` or None), `tipo` (`str` or None), `direccion`, `ubigeo` (6 digits or None). The anexo file has only the RUC, ubigeo and address, so from the padrón `codigo` and `tipo` are None. No entry can be identified as `"0000"`, and it isn't known whether the file repeats the domicilio fiscal. A caller that needs the 4-digit anexo code gets it from somewhere else |
+| `Establishment` | `codigo` (`str` or None: the 4-digit anexo code when given; `"0000"` is the domicilio fiscal), `tipo` (`str` or None: as SUNAT names it), `direccion`, `ubigeo` (6 digits or None). The anexo file has only the RUC, ubigeo and address, so from the padrón `codigo` and `tipo` are None. No entry can be identified as `"0000"`, and it isn't known whether the file repeats the domicilio fiscal. A caller that needs the 4-digit anexo code gets it from somewhere else |
 | `Taxpayer` | `ruc`, `razon_social`, `estado` (e.g. `ACTIVO`), `condicion` (e.g. `HABIDO`), `direccion_fiscal`, `establishments` (the RUC's anexo rows; empty when it has none), `source` (`"padron"`), `fetched_at` (the `descargado_at` of the data, not the time of the lookup, so its age shows). `direccion_fiscal` is composed from the RUC file's address columns, without district names or ubigeo; it is `""` for a taxpayer with no address there (most rows have no ubigeo or street) |
 | `ExchangeRate` | `date` (the date asked), `published_for` (the date the rate belongs to; earlier when the asked date has none), `compra`, `venta`, `source` |
 | `RegisterEntry` | `key` (`DocKey`), `fecha_emision`, `moneda`, `base`, `igv`, `total`, `ruc_contraparte`, `razon_social_contraparte` |
@@ -80,7 +80,7 @@ Behavior the ERP relies on:
 - `exchange_rate` returns SUNAT's published rate (the one used for tax purposes). For a day with no publication
   (weekend, holiday) it returns the latest earlier one and says so in `published_for`.
 - `list_register` lists only; it never returns files (SIRE cannot).
-- Every call has a total timeout from `cfg.timeout_seconds` (default 20).
+- Every async call has a total timeout from `cfg.timeout_seconds` (default 20).
 
 ## 4. Errors
 
@@ -127,8 +127,12 @@ Open, to settle before E2 starts:
 1. **Closed.** Distribution: the ERP installs a pinned git tag, so this repo needs a remote. Decided 2026-12-01: a
    public GitHub repo.
 2. **Closed.** The RUC and anexo source: SUNAT's padrón reducido, without a SOL login. Decided 2026-12-01.
-   Perunio's API has no taxpayer lookup. SUNAT publishes `padron_reducido_ruc.zip` (396 MB zipped; name, status and
-   address) and `padron_reducido_local_anexo.zip` (14 MB zipped; branches). `establishments` comes from the second.
+   Perunio's API has no taxpayer lookup. `establishments` comes from the anexo file.
+
+   The facts, measured on 2026-12-01: SUNAT publishes two zips under
+   `https://www.sunat.gob.pe/descargaPRR/`, both modified that day (how often they change wasn't measured).
+   `padron_reducido_ruc.zip` is 396 MB zipped, 1.6 GB unzipped, 18.6 million rows.
+   `padron_reducido_local_anexo.zip` is 14 MB zipped, 51 MB unzipped, 782 thousand rows.
 3. Registering a new anexo is a later addition (rare; see the ERP platform plan, catalog notes).
 
 Changelog:

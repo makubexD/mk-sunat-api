@@ -31,7 +31,11 @@ class PadronSource(Protocol):
     """
 
     async def buscar(self, ruc: str) -> PadronMatch | None:
-        """Return the rows stored for ``ruc``, or None when there are none."""
+        """Return the rows stored for ``ruc``, or None when there are none.
+
+        It must not block the event loop (run a sync database call in a thread) and
+        must let cancellation through, or the lookup's timeout can't end it.
+        """
         ...
 
 
