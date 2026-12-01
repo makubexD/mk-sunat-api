@@ -19,6 +19,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
+          enable-cache: false
       # No pyproject.toml yet means no code: the job passes until the scaffold lands.
       - name: Lint, types and tests
         run: |
