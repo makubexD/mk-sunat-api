@@ -11,7 +11,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | --- | --- | --- | --- |
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
 | 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files; release `v0.2.0` | Done (the ERP coordinator tags `v0.2.0`) |
-| 3 | not written | Exchange rate of the day | Not started |
+| 3 | not written | Exchange rate of the day | Postponed 2026-12-01, waiting for the ERP coordinator (below) |
 | 4 | not written | SIRE purchase and sales registers | Not started |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
 
@@ -66,13 +66,6 @@ This repo is public: no real RUC, name, address, document number or account deta
 
 ## Left from phase 2 (review, 2026-12-01)
 
-For the ERP coordinator to decide, since each adds to the contract:
-
-- List the fields of `Contribuyente`, `LocalAnexo` and `PadronMatch` in §2, and say they are frozen dataclasses.
-- Say which `descargado_at` to pass when the two zips were refreshed at different times (the older one is the safe
-  choice).
-- Say in §3 that the readers raise `SourceChanged` after more than 100 rows without a RUC.
-
 Not built, all low severity:
 
 - Cap the zip's own size before opening it: `zipfile` reads the whole index before the one-file check.
@@ -81,6 +74,68 @@ Not built, all low severity:
 - Text fields from the padrón may hold control characters.
 - The guía message still says "invalid tipo", though the error is now `NotDownloadable`.
 - The new compression limit (20 to 1) has not been run on the real files. The sizes above give about 4 to 1.
+
+## Phase 3: exchange rate (postponed 2026-12-01)
+
+The ERP coordinator postponed it: nothing calls `exchange_rate` yet, the quotation feature that will use it must work
+without it, and this repo adds nothing without a caller. It resumes when the coordinator says that feature is being
+planned. **No SUNAT calls until then.** There is no phase 3 plan, and `docs/contract-erp.md` has no phase 3 change.
+
+### Research (2026-12-01)
+
+No documented, stable official source was found. No call to SUNAT was made. **We have not checked the claims marked
+"third party".**
+
+- SUNAT API: our web searches found no documented rate lookup. The
+  [SIRE manual](https://cpe.sunat.gob.pe/sites/default/files/2026-06/Manual%20del%20servicio%20API%20del%20Registro%20de%20Ventas%20e%20Informaci%C3%B3n%20Electr%C3%B3nica.%20v30.pdf),
+  seen only in a search summary, covers rates in a taxpayer's own filings.
+- Perunio: we read a
+  [GitHub copy of its API spec](https://github.com/nmitic/perunio-api-sdk) (version 1.0.0; who owns the repo isn't
+  confirmed). Its file download path matches the one this library calls, and it has no exchange rate endpoint.
+  Perunio's website answered 429 to our research tool, so its web tool wasn't looked at.
+
+| Option | Source | What is known |
+| --- | --- | --- |
+| A | SUNAT's public file `https://www.sunat.gob.pe/a/txt/tipoCambio.txt` | Third party: one line, `date\|compra\|venta\|`, and no login is described; [one project](https://github.com/fmarinoa/exchange-rate) says it is undocumented and can change without notice; [comments on a gist](https://gist.github.com/juanpablocs/b64c5c6461324556023ccac9cba2977d) report it working in March and September 2026. No official specification was found |
+| B | SUNAT's consultation web page | Unofficial, so off by default. Whether it has a captcha or shows past dates is unknown |
+| C | The central bank's (BCRP) data | The SBS rate, not SUNAT's listing, so dates may need mapping. Third party ([project](https://github.com/rmm-01/tipo-cambio-pe)): it is some days late. BCRP answered 403 to our research tool |
+| D | A provider with a key, such as Migo | Third party: [its docs](https://docs.migo.pe/v2/tipo-de-cambio/tipo-de-cambio-sunat) show lookups by date and history. The price wasn't checked |
+
+Rate date, third party: a [2022 accounting article](https://noticierocontable.com/tipo-de-cambio-sunat-o-sbs/) and the
+project under A indicate that SUNAT lists an earlier SBS closing rate. It has not been measured.
+
+### What the ERP asked for
+
+- US dollar in Peruvian soles only (PEN per 1 USD), with both `compra` and `venta`, as positive `Decimal` values
+  exactly as published.
+- Today is the need, with no history or range call. A past date gets the right rate or `NotFound`, never a newer one.
+  A recent window is enough if it is documented.
+- `published_for` is defined from a measurement of the official source: which date it lists a rate under, and how
+  that relates to the day the rate was set. A search for an earlier publication has a fixed limit that covers long
+  holiday weekends.
+- A few calls a day at most. The library stores and caches nothing, makes no retry and needs no credential.
+- A source that is down raises `ProviderUnavailable` (`may_have_billed` False, `retry_after` if given) within
+  `cfg.timeout_seconds`. An unexpected answer raises `SourceChanged`. Never a guessed or cached value.
+- `source` is a fixed, documented string. §4 lists the errors. The signature and `ExchangeRate` fields stay.
+
+### Agreed for when it resumes
+
+Apply these then; §1 to §5 of the contract don't change before that.
+
+1. **Source:** option A, only if a live check with the owner present supports it. If it doesn't, bring the options to
+   the coordinator again.
+2. **On by default** only if SUNAT's own pages link or load the file. Otherwise it is unofficial, behind a switch that
+   is off by default; propose the config field in §8.
+3. **Strict date rule:** if the check can't tell "no publication" from "not updated yet", return a rate only when the
+   file's date equals the requested day, and `NotFound` otherwise. `published_for` then always equals `date`, and the
+   ERP leaves its field empty. This changes §3, so propose it in §8.
+4. **The live check** covers a weekday and a weekend day, and states what stays unmeasured, holidays included. It must
+   show that the file normally carries the current day's date at the times people would ask. If it usually lags,
+   option A can't be used: go back to the coordinator.
+5. **Future dates:** under the strict rule, the earlier "a future date raises `ValueError`" is dropped: a date the file
+   doesn't show is just `NotFound`, no clock is needed and the signature stays. If the check lets the latest-earlier
+   rule survive, a future date must still not get an older rate: then add an optional keyword-only clock, proposed in
+   §8.
 
 ## Open questions
 
