@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from mk_sunat.errors import (
     AuthFailed,
     InvalidKey,
+    NotDownloadable,
     NotFound,
     ProviderUnavailable,
     QuotaExhausted,
@@ -160,10 +161,10 @@ async def test_fallback_name_follows_kind_and_body(
 
 
 async def test_guia_is_refused_before_any_request() -> None:
-    """Step 5: Perunio does not serve guías."""
+    """Steps 5 and 8: Perunio does not serve guías, and the key may be right."""
     handler, requests = answering()
 
-    with pytest.raises(InvalidKey, match="tipo"):
+    with pytest.raises(NotDownloadable, match="tipo"):
         await download(handler, make_key(tipo="09"))
 
     assert requests == []
@@ -226,7 +227,7 @@ class BrokenBody(httpx.AsyncByteStream):
     ("status", "content", "error_class"),
     [
         (400, error_body("SOLICITUD_INVALIDA"), InvalidKey),
-        (400, error_body("NO_DESCARGABLE"), InvalidKey),
+        (400, error_body("NO_DESCARGABLE"), NotDownloadable),
         (401, error_body("CUALQUIERA"), AuthFailed),
         (401, HTML, AuthFailed),
         (403, error_body("CUOTA_AGOTADA"), QuotaExhausted),

@@ -11,6 +11,7 @@ from pydantic import BaseModel, SecretStr, ValidationError
 from mk_sunat.errors import (
     AuthFailed,
     InvalidKey,
+    NotDownloadable,
     NotFound,
     ProviderUnavailable,
     QuotaExhausted,
@@ -41,7 +42,7 @@ _ERROR_CODE = re.compile(r"[A-Z_]{1,60}")
 # Statuses and codes that mean one thing. Anything else is handled in _error_for.
 _ERRORS_BY_CODE: dict[tuple[int, str], type[SunatError]] = {
     (400, "SOLICITUD_INVALIDA"): InvalidKey,
-    (400, "NO_DESCARGABLE"): InvalidKey,
+    (400, "NO_DESCARGABLE"): NotDownloadable,
     (403, "CUOTA_AGOTADA"): QuotaExhausted,
     (404, "COMPROBANTE_NO_ENCONTRADO"): NotFound,
     (422, "SUNAT_CREDENCIALES_RECHAZADAS"): AuthFailed,
@@ -90,7 +91,9 @@ async def download_file(
         The file, and the downloads left on the account when Perunio says so.
 
     Raises:
-        InvalidKey: Perunio does not serve this kind of document.
+        InvalidKey: Perunio refused the request as invalid.
+        NotDownloadable: The key may be right, but Perunio can't give the file,
+            as with guías. It is an InvalidKey.
         NotFound: Perunio has no such document.
         AuthFailed: The API key or the SOL credentials were refused.
         QuotaExhausted: The account has no downloads left.
@@ -100,7 +103,7 @@ async def download_file(
         Each error's ``may_have_billed`` says whether the download may have been charged.
     """
     if key.tipo == _TIPO_GUIA:
-        raise InvalidKey("invalid tipo: Perunio does not serve guías")
+        raise NotDownloadable("invalid tipo: Perunio does not serve guías")
     url = (
         f"{BASE_URL}/{_REGISTROS[key.modo]}/{key.ruc_emisor}/{key.tipo}"
         f"/{key.serie}/{key.numero}/{kind.value}"

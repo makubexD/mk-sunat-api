@@ -8,6 +8,7 @@ from mk_sunat.errors import (
     AuthFailed,
     InvalidKey,
     InvalidRuc,
+    NotDownloadable,
     NotFound,
     ProviderUnavailable,
     QuotaExhausted,
@@ -18,6 +19,7 @@ from mk_sunat.errors import (
 SUBCLASSES: list[type[SunatError]] = [
     InvalidKey,
     InvalidRuc,
+    NotDownloadable,
     NotFound,
     ProviderUnavailable,
     QuotaExhausted,
@@ -52,6 +54,12 @@ def test_billing_values_are_kept(error_class: type[SunatError]) -> None:
 
     assert error.may_have_billed is True
     assert error.paid_files == paid
+
+
+def test_not_downloadable_is_an_invalid_key() -> None:
+    """Step 8: callers that catch InvalidKey still catch NotDownloadable."""
+    assert issubclass(NotDownloadable, InvalidKey)
+    assert issubclass(NotDownloadable, SunatError)
 
 
 def test_retry_after() -> None:

@@ -29,6 +29,10 @@ class InvalidKey(SunatError):
     """A document key has a wrong field."""
 
 
+class NotDownloadable(InvalidKey):
+    """The key may be right, but the provider can't give its file."""
+
+
 class InvalidRuc(SunatError):
     """A RUC is not valid."""
 
