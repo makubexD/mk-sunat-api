@@ -1,15 +1,56 @@
-"""Step 1: the package scaffold."""
+"""Steps 1 and 10: the package version and its public surface."""
 
 from importlib.metadata import version
 
+import pytest
+
 import mk_sunat
+
+EXPORTED = (
+    "AuthFailed",
+    "Contribuyente",
+    "DocFile",
+    "DocKey",
+    "Establishment",
+    "Fetched",
+    "FileKind",
+    "InvalidKey",
+    "InvalidRuc",
+    "LocalAnexo",
+    "NotDownloadable",
+    "NotFound",
+    "PadronMatch",
+    "PadronSource",
+    "ProviderUnavailable",
+    "QuotaExhausted",
+    "SourceChanged",
+    "SunatConfig",
+    "SunatError",
+    "Taxpayer",
+    "__version__",
+    "fetch_document",
+    "leer_padron_anexo",
+    "leer_padron_ruc",
+    "lookup_ruc",
+)
 
 
 def test_version_is_declared() -> None:
-    """Step 1: the package declares version 0.1.0."""
-    assert mk_sunat.__version__ == "0.1.0"
+    """Step 10: the package declares version 0.2.0."""
+    assert mk_sunat.__version__ == "0.2.0"
 
 
 def test_installed_metadata_matches() -> None:
-    """Step 1: the build reads the version from __version__."""
-    assert version("mk-sunat-api") == mk_sunat.__version__
+    """Step 10: the installed version, read from __version__, is 0.2.0."""
+    assert version("mk-sunat-api") == "0.2.0"
+
+
+def test_all_lists_the_public_surface() -> None:
+    """Step 10: __all__ names exactly the public surface."""
+    assert sorted(mk_sunat.__all__) == sorted(EXPORTED)
+
+
+@pytest.mark.parametrize("name", EXPORTED)
+def test_exported_name_imports(name: str) -> None:
+    """Step 10: every exported name imports from mk_sunat."""
+    assert hasattr(mk_sunat, name)

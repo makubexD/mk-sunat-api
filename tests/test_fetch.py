@@ -230,6 +230,6 @@ async def test_caller_client_stays_open() -> None:
 
 def test_public_names_import() -> None:
     """Step 7: every name in __all__ is exported."""
-    assert len(mk_sunat.__all__) == 15
+    assert len(mk_sunat.__all__) == 25
     for name in mk_sunat.__all__:
         assert hasattr(mk_sunat, name), name
