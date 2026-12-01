@@ -232,6 +232,17 @@ Cases: `__version__` and the installed version are `"0.2.0"`; every exported nam
 
 Test: `uv run pytest -q --cov && uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv build`
 
+## Before the first push (in the finish)
+
+Asked by the ERP coordinator's session on 2026-12-01. This repo is public, so scan `git log -p origin/main..feat/ruc`,
+commit messages included, for:
+
+- 11-digit values other than the `2000000000N`-style placeholders;
+- added pipe-delimited rows with real-looking data;
+- company names other than "Ejemplo" ones.
+
+If anything is unclear, don't push: tell the owner.
+
 ## Release (the ERP coordinator, not a lane step)
 
 When this plan's PR is merged, the coordinator tags that `main` commit `v0.2.0`. Nothing is published to PyPI.
