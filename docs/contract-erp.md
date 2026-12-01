@@ -107,7 +107,7 @@ Open, to settle before E2 starts:
 2. The RUC and anexo source (SUNAT's padrón, an official API, or Perunio), and whether `establishments` can be filled
    without a SOL login. Checked 2026-12-01: Perunio's API has no taxpayer lookup. SUNAT publishes
    `padron_reducido_ruc.zip` (396 MB zipped; name, status and address) and `padron_reducido_local_anexo.zip`
-   (14 MB zipped; branches).
+   (14 MB zipped; branches). §8 proposes the padrón, without a SOL login (items 8 to 13).
 3. Registering a new anexo is a later addition (rare; see the ERP platform plan, catalog notes).
 
 Changelog:
@@ -139,3 +139,34 @@ stand as written. Each one describes what `v0.1.0` already does.
    `cfg.timeout_seconds`, not on an outer timeout.
 7. §1: a `client` the caller passes must have no default headers or cookies that hold credentials.
 
+### For `v0.2.0`: RUC lookup from the padrón (proposed 2026-12-01)
+
+These describe work not yet built. `lookup_ruc` is not published until they are accepted or changed.
+
+The facts behind them, measured on 2026-12-01: SUNAT publishes two zips under
+`https://www.sunat.gob.pe/descargaPRR/`, both modified that day (how often they change wasn't measured).
+`padron_reducido_ruc.zip` is 396 MB zipped, 1.6 GB unzipped, 18.6 million rows.
+`padron_reducido_local_anexo.zip` is 14 MB zipped, 51 MB unzipped, 782 thousand rows.
+
+8. §2, `Establishment`: `codigo` and `tipo` become `str | None`. The anexo file has only the RUC, ubigeo and address,
+   so from the padrón both are `None`. No entry can be identified as `"0000"`, and it isn't known whether the file
+   repeats the domicilio fiscal. A caller that needs the 4-digit anexo code gets it from somewhere else.
+9. §3: `async def lookup_ruc(cfg, ruc, *, source: PadronSource) -> Taxpayer`, in place of `client=None`. The library
+   makes no network call for it. `PadronSource` is a protocol the ERP implements over its own database:
+   `async def buscar(ruc: str) -> PadronMatch | None`. A `PadronMatch` holds `contribuyente` (the taxpayer's
+   `Contribuyente` row), `locales` (its `LocalAnexo` rows) and `descargado_at` (timezone-aware: when those files were
+   downloaded). `cfg.timeout_seconds` covers the call to the source.
+10. §3, new: `leer_padron_ruc(archivo)` and `leer_padron_anexo(archivo)` yield `Contribuyente` and `LocalAnexo` rows
+    from a zip the caller has opened in binary mode. They block, so run them off the event loop. A damaged download
+    may fail only after the last row: **commit the new rows only when the iterator ends without an error**, and keep
+    the old ones otherwise. Rows whose RUC isn't 11 digits are skipped (10 today across both files).
+11. §1 stays as written. The ERP downloads the zips, stores the rows and refreshes them; the library reads only the
+    open file it is given, and keeps nothing.
+12. §2, `Taxpayer`: `source` is `"padron"`, and `fetched_at` is the `descargado_at` of the data, not the time of the
+    lookup, so its age shows. `direccion_fiscal` is composed from the RUC file's address columns, without district
+    names or ubigeo; it is `""` for a taxpayer with no address there (most rows have no ubigeo or street).
+    `establishments` is the RUC's anexo rows, and is empty when it has none.
+13. §4, for the new calls: `lookup_ruc` raises `InvalidRuc` before calling the source, `NotFound` when the source
+    returns `None`, and `ProviderUnavailable` when the source is too slow; other errors of the source pass through.
+    Outside `SunatError`, it raises `ValueError` for a match with another RUC or a naive `descargado_at`. The two
+    readers raise `SourceChanged` for a file that doesn't match the measured layout or the size limits.
