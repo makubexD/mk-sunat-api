@@ -55,7 +55,8 @@ Test: `uv run pytest -q tests/test_errors.py`
 
 ## Step 3: Document types `[worker]`
 
-Files: `src/mk_sunat/types.py`, `tests/test_types.py`.
+Files: `src/mk_sunat/types.py`, `tests/test_types.py`, and in `src/mk_sunat/errors.py` only remove the
+`type: ignore` on the `DocFile` import.
 
 All models are frozen pydantic v2 models.
 
