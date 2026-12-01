@@ -1,0 +1,5 @@
+.secrets/
+descargas/
+.venv/
+__pycache__/
+.coverage
