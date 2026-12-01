@@ -5,10 +5,11 @@ async, built on `httpx` and `pydantic`.
 
 ## What it does today
 
-It downloads the files of one invoice-type document (`pdf`, `xml`, `cdr`) through Perunio, a
-paid provider. Document types: `01`, `03`, `07` and `08`. Perunio doesn't serve guías (`09`).
+- It downloads the files of one invoice-type document (`pdf`, `xml`, `cdr`) through Perunio, a paid provider.
+  Document types: `01`, `03`, `07` and `08`. Perunio doesn't serve guías (`09`).
+- It looks up a RUC and its anexos in SUNAT's public padrón reducido, over rows that you download and store.
 
-Not in this version: RUC and anexo lookup, the exchange rate, the SIRE registers, issuing documents, and the SOL
+Not in this version: the exchange rate, the SIRE registers, issuing documents, and the SOL
 portal route. `SunatConfig` accepts `"sol"` and its credentials, but nothing uses them yet.
 
 ## Install
@@ -16,7 +17,7 @@ portal route. `SunatConfig` accepts `"sol"` and its credentials, but nothing use
 From a release tag. The package is not on PyPI.
 
 ```bash
-uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.1.0"
+uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.0"
 ```
 
 ## Example
@@ -81,22 +82,82 @@ Perunio charges each successful download.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
 
+## RUC lookup
+
+The lookup reads SUNAT's two public files, under `https://www.sunat.gob.pe/descargaPRR/`. The library downloads
+nothing and stores nothing:
+
+| File | Reader | Rows | Size on 2026-12-01 |
+| --- | --- | --- | --- |
+| `padron_reducido_ruc.zip` | `leer_padron_ruc` | `Contribuyente`, one per RUC | 396 MB, 1.6 GB unzipped |
+| `padron_reducido_local_anexo.zip` | `leer_padron_anexo` | `LocalAnexo`, several per RUC | 14 MB, 51 MB unzipped |
+
+1. **Download** each zip to disk. Treat it as untrusted input, and cap the size of what you download. Note the time,
+   with its timezone: it is the data's `descargado_at`.
+2. **Read** it from a file you open in binary mode. The readers block (the RUC file took about four minutes in one
+   measured run, without storing the rows), so run the whole load off the event loop, for example with
+   `asyncio.to_thread`. They yield one row at a time.
+3. **Replace your rows only after a clean end.** A damaged download may fail only after the last row. Load into a
+   staging table, say, and swap it in only when the iterator ends without an error. On an error, keep the old rows.
+4. **Look up** through a `PadronSource`: your class with `async def buscar(ruc)`, which returns a `PadronMatch`, or
+   `None` when you store no row for the RUC.
+
+```python
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+from mk_sunat import (
+    Contribuyente,
+    PadronSource,
+    SunatConfig,
+    Taxpayer,
+    leer_padron_ruc,
+    lookup_ruc,
+)
+
+
+def load(path: Path, replace_rows: Callable[[Iterable[Contribuyente]], None]) -> None:
+    # replace_rows is yours: it must keep the old rows if the iterator raises.
+    with path.open("rb") as archivo:
+        replace_rows(leer_padron_ruc(archivo))
+
+
+async def look_up(ruc: str, source: PadronSource) -> Taxpayer:
+    return await lookup_ruc(SunatConfig(), ruc, source=source)
+```
+
+Run `load` with `await asyncio.to_thread(load, path, replace_rows)`. The anexo file loads the same way with
+`leer_padron_anexo`.
+
+About the result:
+
+- `fetched_at` is the `descargado_at` of your data, not the time of the lookup, so its age shows.
+- `direccion_fiscal` is joined from the address columns, without district names or ubigeo. It is `""` when the row
+  has no address, which is true of most rows.
+- `establishments` holds the RUC's anexo rows, and is empty when it has none. Their `codigo` and `tipo` are `None`:
+  the padrón doesn't give them. A `ubigeo` that isn't 6 digits is `None`.
+- `timeout_seconds` covers the call to your source.
+- Readers skip rows whose RUC isn't 11 digits, and raise `SourceChanged` after more than 100 of them.
+
 ## Errors
 
 All of these are subclasses of `SunatError`.
 
 | Error | When |
 | --- | --- |
-| `InvalidKey` | A key field is wrong, the type is a guía, or Perunio refuses the request as invalid or not downloadable |
-| `NotFound` | Perunio doesn't find the document |
+| `InvalidKey` | A key field is wrong, or Perunio refuses the request as invalid |
+| `NotDownloadable` | The type is a guía, or Perunio can't give this file. The key may be right. It is an `InvalidKey`, so catch it first |
+| `InvalidRuc` | `lookup_ruc` got a RUC that isn't valid; your source isn't called |
+| `NotFound` | Perunio doesn't find the document, or your source has no such RUC |
 | `AuthFailed` | The API key is missing or refused, or Perunio reports SOL credentials rejected or two-factor login |
 | `QuotaExhausted` | No downloads left |
-| `ProviderUnavailable` | Perunio is unreachable, too slow, rate limiting or failing; `retry_after` may give seconds |
-| `SourceChanged` | The answer is neither the file asked for nor a known error |
-| `InvalidRuc` | Not raised yet |
+| `ProviderUnavailable` | Perunio is unreachable, too slow, rate limiting or failing (`retry_after` may give seconds), or your padrón source is too slow |
+| `SourceChanged` | Perunio's answer is neither the file asked for nor a known error, or a padrón zip is damaged, over a size limit or not in the known layout |
 
 `DocKey` raises pydantic's `ValidationError` for a wrong Python type or an unknown `modo`. `fetch_document` raises
-`ValueError` for empty or unknown `kinds`, or when `providers` doesn't include `"perunio"`.
+`ValueError` for empty or unknown `kinds`, or when `providers` doesn't include `"perunio"`. `lookup_ruc` raises
+`ValueError` when your source's match is for another RUC or its `descargado_at` has no timezone, and passes your
+source's other errors through.
 
 ## Development
 
