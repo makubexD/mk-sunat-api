@@ -1,14 +1,24 @@
 """Steps 5 and 6: downloading one file from Perunio."""
 
 import hashlib
-from collections.abc import Callable
+import json
+import traceback
+from collections.abc import AsyncIterator, Callable
 from typing import Literal
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
-from mk_sunat.errors import InvalidKey, SourceChanged
+from mk_sunat.errors import (
+    AuthFailed,
+    InvalidKey,
+    NotFound,
+    ProviderUnavailable,
+    QuotaExhausted,
+    SourceChanged,
+    SunatError,
+)
 from mk_sunat.perunio import MAX_FILE_BYTES, download_file
 from mk_sunat.types import DocFile, DocKey, FileKind
 
@@ -193,3 +203,176 @@ async def test_redirect_is_not_followed(follow_redirects: bool) -> None:
         await download(handler, follow_redirects=follow_redirects)
 
     assert len(requests) == 1
+
+
+MENSAJE = "mensaje-de-ejemplo"
+HTML = b"<html>ejemplo</html>"
+
+
+def error_body(codigo: str) -> bytes:
+    return json.dumps({"error": {"codigo": codigo, "mensaje": MENSAJE}}).encode()
+
+
+class BrokenBody(httpx.AsyncByteStream):
+    """A body that times out after its first bytes."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"%PDF-"
+        raise httpx.ReadTimeout("synthetic timeout")
+
+
+@pytest.mark.parametrize(
+    ("status", "content", "error_class"),
+    [
+        (400, error_body("SOLICITUD_INVALIDA"), InvalidKey),
+        (400, error_body("NO_DESCARGABLE"), InvalidKey),
+        (401, error_body("CUALQUIERA"), AuthFailed),
+        (401, HTML, AuthFailed),
+        (403, error_body("CUOTA_AGOTADA"), QuotaExhausted),
+        (403, error_body("OTRO"), AuthFailed),
+        (403, HTML, AuthFailed),
+        (404, error_body("COMPROBANTE_NO_ENCONTRADO"), NotFound),
+        (422, error_body("SUNAT_CREDENCIALES_RECHAZADAS"), AuthFailed),
+        (422, error_body("SOL_DOBLE_FACTOR"), AuthFailed),
+        (429, HTML, ProviderUnavailable),
+        (500, error_body("CUOTA_AGOTADA"), ProviderUnavailable),
+        (502, HTML, ProviderUnavailable),
+        (404, error_body("NO_ENCONTRADO"), SourceChanged),
+        (422, error_body("SUNAT_RECHAZO"), SourceChanged),
+        (400, HTML, SourceChanged),
+        (404, b'{"error": "ejemplo"}', SourceChanged),
+        (204, b"", SourceChanged),
+    ],
+)
+async def test_error_status_maps_to_unbilled_error(
+    status: int, content: bytes, error_class: type[SunatError]
+) -> None:
+    """Step 6: each error answer has one error class, and nothing was charged."""
+    handler, requests = answering(content, status)
+
+    with pytest.raises(SunatError, match=f"HTTP {status}") as caught:
+        await download(handler)
+
+    assert type(caught.value) is error_class
+    assert caught.value.may_have_billed is False
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("codigo", "message"),
+    [
+        ("SUNAT_RECHAZO", "Perunio answered HTTP 422 SUNAT_RECHAZO"),
+        ("no es un codigo", "Perunio answered HTTP 422"),
+        ("A" * 61, "Perunio answered HTTP 422"),
+    ],
+)
+async def test_message_holds_only_status_and_plain_code(
+    codigo: str, message: str
+) -> None:
+    """Step 6: the code is shown only when it looks like one."""
+    handler, _ = answering(error_body(codigo), 422)
+
+    with pytest.raises(SourceChanged) as caught:
+        await download(handler)
+
+    assert str(caught.value) == message
+
+
+async def test_oversize_error_body_is_unreadable() -> None:
+    """Step 6: at most 64 KiB of an error body is read."""
+    content = error_body("CUOTA_AGOTADA") + b" " * 64 * 1024
+    handler, _ = answering(content, 403)
+
+    with pytest.raises(AuthFailed):
+        await download(handler)
+
+
+async def test_broken_error_body_keeps_the_status_row() -> None:
+    """Step 6: a failure while reading an error body doesn't change the error."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, stream=BrokenBody())
+
+    with pytest.raises(AuthFailed) as caught:
+        await download(handler)
+
+    assert caught.value.may_have_billed is False
+
+
+@pytest.mark.parametrize(
+    ("transport_error", "may_have_billed"),
+    [
+        (httpx.ConnectError, False),
+        (httpx.ConnectTimeout, False),
+        (httpx.PoolTimeout, False),
+        (httpx.ReadTimeout, True),
+        (httpx.RemoteProtocolError, True),
+    ],
+)
+async def test_transport_error_before_the_status(
+    transport_error: type[httpx.TransportError], may_have_billed: bool
+) -> None:
+    """Step 6: only a request that never left is surely unbilled."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise transport_error("synthetic failure", request=request)
+
+    with pytest.raises(ProviderUnavailable) as caught:
+        await download(handler)
+
+    assert caught.value.may_have_billed is may_have_billed
+    assert caught.value.retry_after is None
+
+
+async def test_timeout_during_the_file_is_billed() -> None:
+    """Step 6: a 200 body that is not read completely may have been charged."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=BrokenBody())
+
+    with pytest.raises(ProviderUnavailable) as caught:
+        await download(handler)
+
+    assert caught.value.may_have_billed is True
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [
+        ({"Retry-After": "30"}, 30),
+        ({}, None),
+        ({"Retry-After": "Thu, 15 Jan 2026 12:00:00 GMT"}, None),
+    ],
+)
+async def test_retry_after_is_read_in_seconds(
+    status: int, headers: dict[str, str], retry_after: int | None
+) -> None:
+    """Step 6: Retry-After is kept only as a number of seconds."""
+    handler, _ = answering(HTML, status, headers)
+
+    with pytest.raises(ProviderUnavailable) as caught:
+        await download(handler)
+
+    assert caught.value.retry_after == retry_after
+
+
+def rejecting(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(401, content=error_body("CLAVE_INVALIDA"))
+
+
+def failing(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout(
+        f"{request.headers['Authorization']} {MENSAJE}", request=request
+    )
+
+
+@pytest.mark.parametrize("handler", [rejecting, failing])
+async def test_errors_never_show_the_key_or_the_body(handler: Handler) -> None:
+    """Step 6: neither str() nor the traceback holds the key or the body's mensaje."""
+    with pytest.raises(SunatError) as caught:
+        await download(handler)
+
+    shown = str(caught.value) + "".join(traceback.format_exception(caught.value))
+    assert API_KEY.get_secret_value() not in shown
+    assert MENSAJE not in shown
