@@ -17,8 +17,8 @@ no files and keeps none. So the work is split:
 No download function, no index, no database and no new dependency in the library. The padrón is the only source, so
 there is no provider port.
 
-This changes `lookup_ruc`'s signature in contract §3. Step 2 proposes it in §8. **Steps 8 and 9 wait for the ERP
-coordinator's answer.**
+This changes `lookup_ruc`'s signature in contract §3. Step 2 proposes it in §8. **The coordinator accepted §8 items 1 to 13 as written** (their
+session's message, 2026-12-01), and asked for `NotDownloadable` (Step 8).
 
 **Layouts:** measured in Step 1; see the roadmap's Facts. Two owner decisions (2026-12-01):
 
@@ -172,10 +172,27 @@ Result (2026-12-01, on Step 1's files; peak memory is the whole process):
 | anexo | 781,770 | 0 | 7.9 | 41 MB |
 | RUC | 18,560,772 | 15,830,125 | 249.1 | 41 MB |
 
-## Step 8: `lookup_ruc` `[worker]`
+## Step 8: `NotDownloadable` `[worker]`
 
-**Gate:** run only when the ERP coordinator has accepted Step 2's proposal, or the owner says to go ahead. Otherwise
-stop and say so. If the answer changed the shape, amend this step first.
+Asked by the ERP coordinator on 2026-12-01, as a follow-up to §8 item 2: a key that is valid but whose file can't be
+downloaded must not tell a person to correct it.
+
+Files: `src/mk_sunat/errors.py`, `src/mk_sunat/perunio.py`, `tests/test_errors.py`, `tests/test_perunio.py`.
+
+1. `NotDownloadable(InvalidKey)`: the key may be right, but the provider can't give the file. Callers that catch
+   `InvalidKey` still catch it.
+2. In `perunio.py`, raise it for `(400, "NO_DESCARGABLE")` and for tipo `"09"` (still before any request).
+   `(400, "SOLICITUD_INVALIDA")` stays a plain `InvalidKey`. Messages, `may_have_billed` and `paid_files` don't
+   change. Update the docstring's `Raises`.
+
+Cases: `NotDownloadable` is an `InvalidKey` and a `SunatError`; `NO_DESCARGABLE` raises exactly `NotDownloadable`;
+`SOLICITUD_INVALIDA` raises exactly `InvalidKey`; tipo `"09"` raises `NotDownloadable` with no request.
+
+Test: `uv run pytest -q tests/test_errors.py tests/test_perunio.py && uv run mypy src`
+
+## Step 9: `lookup_ruc` `[worker]`
+
+**Gate (met):** the ERP coordinator accepted §8 items 1 to 13 as written (2026-12-01).
 
 Files: `src/mk_sunat/lookup.py`, `tests/test_lookup.py`.
 
@@ -198,17 +215,18 @@ through.
 
 Test: `uv run pytest -q tests/test_lookup.py && uv run mypy src`
 
-## Step 9: Publish the surface and release notes `[inline: public API, README and contract changelog]`
+## Step 10: Publish the surface and release notes `[inline: public API, README and contract changelog]`
 
-**Gate:** as Step 8.
+**Gate (met):** as Step 9.
 
 Files: `src/mk_sunat/__init__.py`, `tests/test_package.py`, `README.md`, `docs/contract-erp.md`, `uv.lock`.
 
 1. Export `lookup_ruc`, `leer_padron_ruc`, `leer_padron_anexo`, `PadronSource`, `PadronMatch`, `Contribuyente`,
-   `LocalAnexo`, `Taxpayer` and `Establishment`. Version `0.2.0`.
-2. README: how the caller downloads, reads off the event loop, replaces its rows only after a clean end, and looks up.
-3. Contract: move the accepted §8 items into §1 to §4 as agreed, add the `v0.2.0` changelog entry to §7, and close
-   open item 2.
+   `LocalAnexo`, `Taxpayer`, `Establishment` and
+   `NotDownloadable`. Version `0.2.0`.
+2. README: `NotDownloadable` in the errors table; how the caller downloads, reads off the event loop, replaces its rows only after a clean end, and looks up.
+3. Contract: move the accepted §8 items 1 to 13 into §1 to §4 as written, add `NotDownloadable` to §3 and §4 (the
+   coordinator's follow-up to item 2), empty §8, add the `v0.2.0` changelog entry to §7, and close open item 2.
 
 Cases: `__version__` and the installed version are `"0.2.0"`; every exported name imports from `mk_sunat`.
 
