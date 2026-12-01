@@ -20,11 +20,10 @@ there is no provider port.
 This changes `lookup_ruc`'s signature in contract §3. Step 2 proposes it in §8. **Steps 8 and 9 wait for the ERP
 coordinator's answer.**
 
-**Not verified yet:** SUNAT's download page gives only the two links. Everything about the layouts comes from
-third-party code: `|` delimiter, latin-1, a header line, `-` for an empty value, and these RUC columns: RUC, name,
-estado, condición de domicilio, ubigeo, tipo de vía, nombre de vía, código de zona, tipo de zona, número, interior,
-lote, departamento, manzana, kilómetro. Nothing found describes the anexo file. Step 1 settles it, and wins over this
-plan wherever they differ.
+**Layouts:** measured in Step 1; see the roadmap's Facts. Two owner decisions (2026-12-01):
+
+- The anexo file has no establishment code and no type, so `Establishment.codigo` and `tipo` become `str | None`.
+- A line with too many fields is rejoined at `\|` (Step 4). Any other field-count mismatch rejects the whole file.
 
 Rules for every step except 1 and 7: no call to SUNAT, no real data. Fixtures are zips built in the test with
 `2000000000N` RUCs and "Ejemplo" names, shaped like Step 1's facts. This repo is public.
@@ -53,6 +52,9 @@ Files: `docs/contract-erp.md` (§8 only, marked as not agreed).
 
 Propose, using Step 1's facts:
 
+0. §2: `Establishment.codigo` and `Establishment.tipo` become `str | None`. The padrón's anexo file has neither, so
+   they are `None` from `"padron"`, `"0000"` included. It isn't known whether that file repeats the domicilio fiscal.
+
 1. §3: `async def lookup_ruc(cfg, ruc, *, source: PadronSource) -> Taxpayer` replaces `client=None`.
 2. §3: `PadronSource.buscar(ruc) -> PadronMatch | None`. A `PadronMatch` holds the taxpayer's row, its anexo rows and
    `descargado_at` (timezone-aware).
@@ -72,11 +74,11 @@ Test: `git diff --stat` shows only `docs/contract-erp.md`, and §1 to §5 are un
 Files: `src/mk_sunat/types.py`, `tests/test_types.py`.
 
 1. Rename `_is_valid_ruc` to `is_valid_ruc`, with a one-line docstring. Don't add a second check anywhere.
-2. Add frozen models after §2: `Establishment(codigo: str, tipo: str, direccion: str, ubigeo: str | None)` and
+2. Add frozen models after §2, as Step 2 proposes: `Establishment(codigo: str | None, tipo: str | None, direccion: str, ubigeo: str | None)` and
    `Taxpayer(ruc: str, razon_social: str, estado: str, condicion: str, direccion_fiscal: str,
    establishments: tuple[Establishment, ...], source: Literal["padron"], fetched_at: AwareDatetime)`.
 
-Cases: both models refuse assignment; `Taxpayer` accepts an empty `establishments`; a naive `fetched_at` raises
+Cases: both models refuse assignment; `Establishment` accepts `None` for `codigo` and `tipo`; `Taxpayer` accepts an empty `establishments`; a naive `fetched_at` raises
 `ValidationError`; an unknown `source` raises `ValidationError`; the existing `DocKey` tests still pass.
 
 Test: `uv run pytest -q tests/test_types.py && uv run mypy src`
@@ -85,21 +87,37 @@ Test: `uv run pytest -q tests/test_types.py && uv run mypy src`
 
 Files: `src/mk_sunat/padron.py`, `tests/test_padron.py`.
 
-1. `Contribuyente`, a frozen slotted dataclass with one `str` field per column of Step 1's facts, in file order.
-2. `leer_padron_ruc(archivo: IO[bytes]) -> Iterator[Contribuyente]`: stdlib `zipfile` and a streaming latin-1 text
-   reader. Never read the whole member into memory. Fields are stripped, and `-` becomes `""`.
-3. A private line reader, which Step 5 reuses, enforces the untrusted-input limits, as module constants set to about
-   four times Step 1's measurements: uncompressed size (checked from the zip entry and again while reading) and line
-   length (never read an unbounded line).
-4. Raise `SourceChanged`, with a message that never quotes file content, for: not a zip, zero or several members, an
-   encrypted member, a limit exceeded, an empty member, a header other than the expected one, a wrong field count, a
-   RUC that isn't 11 ASCII digits, and a bad CRC or truncated data. Chain no exception that carries file content.
-   Don't check the RUC check digit: the file is the source.
-5. Nothing is extracted to disk, and nothing is logged per row.
+Layout: `|` delimiter, LF endings, **every line (header included) ends in `|`**, no BOM. The header is
+`RUC|NOMBRE O RAZÓN SOCIAL|ESTADO DEL CONTRIBUYENTE|CONDICIÓN DE DOMICILIO|UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|INTERIOR|LOTE|DEPARTAMENTO|MANZANA|KILÓMETRO|`
+(15 columns).
 
-Cases (limits patched small): two rows give two `Contribuyente` with latin-1 `Ñ` intact; `-` gives `""`; padding is
-stripped; each item of point 4 raises `SourceChanged`; an exception's text holds no field value from the fixture; a
-bad CRC raises while iterating, not a silent short result.
+1. `Contribuyente`, a frozen slotted dataclass of `str` fields in file order: `ruc`, `razon_social`, `estado`,
+   `condicion`, `ubigeo`, `tipo_via`, `nombre_via`, `codigo_zona`, `tipo_zona`, `numero`, `interior`, `lote`,
+   `departamento`, `manzana`, `kilometro`.
+2. `leer_padron_ruc(archivo: IO[bytes]) -> Iterator[Contribuyente]`: stdlib `zipfile`, streaming, one line at a time.
+   Never read the whole member into memory. Decode `cp1252` with `errors="replace"`. Compare the header after
+   stripping outer whitespace. Each line must end in `|`; drop that one, then split. Fields are stripped, and a field
+   that is exactly `-` becomes `""`.
+3. A line with more fields than the header: going left to right, while there are too many, join a field ending in
+   `\` to the next one, with `|` in place of the `\`. If the count still differs, it is a wrong field count. A line
+   with the right count is never joined, even if a field ends in `\`.
+4. Skip a row whose RUC isn't 11 ASCII digits (the real file has one). More than 100 skipped rows (a constant) is a
+   damaged file. Don't check the RUC check digit: the file is the source.
+5. A private line reader, which Step 5 reuses, takes the header, the size cap and the row layout from its caller, and
+   enforces the untrusted-input limits as module constants: uncompressed size 6_400_000_000 bytes for this file
+   (checked from the zip entry and again while reading) and 1024 bytes per line (never read an unbounded line).
+6. Raise `SourceChanged`, with a message that never quotes file content, for: not a zip, zero or several members, an
+   encrypted member, a limit exceeded, an empty member, a header other than the expected one, a line without the
+   final `|`, a wrong field count, too many skipped rows, and a bad CRC or truncated data. Chain no exception that
+   carries file content.
+7. Nothing is extracted to disk, and nothing is logged per row.
+
+Cases (limits patched small): two rows give two `Contribuyente` with `Ñ` intact; a `0x96` byte gives an en dash and
+a `0x81` byte gives U+FFFD; `-` gives `""`; padding is stripped; `A\|B` in a line with one field too many gives
+`A|B`, also when the `\` field is followed by an empty one; a field ending in `\` in a line with the right count is
+unchanged; an extra field with no `\` raises; one bad RUC is skipped; patched limit of skips exceeded raises; each
+item of point 6 raises `SourceChanged`; an exception's text holds no field value from the fixture; a bad CRC raises
+while iterating, not a silent short result.
 
 Test: `uv run pytest -q tests/test_padron.py && uv run mypy src`
 
@@ -107,13 +125,18 @@ Test: `uv run pytest -q tests/test_padron.py && uv run mypy src`
 
 Files: `src/mk_sunat/padron.py`, `tests/test_padron.py`.
 
-1. `LocalAnexo`, a frozen slotted dataclass with one `str` field per anexo column of Step 1's facts (Step 1 writes
-   the field list here).
-2. `leer_padron_anexo(archivo: IO[bytes]) -> Iterator[LocalAnexo]`, with the same reader, cleaning, limits and
-   errors as Step 4.
+The header, after stripping (the real one starts with a space), is
+`RUC|UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|KILÓMETRO|INTERIOR|LOTE|DEPARTAMENTO|MANZANA|`
+(12 columns). The column order differs from the RUC file's.
 
-Cases: two rows of the same RUC give two `LocalAnexo`; `-` gives `""`; a wrong header (the RUC file's) raises
-`SourceChanged`; a wrong field count raises `SourceChanged`.
+1. `LocalAnexo`, a frozen slotted dataclass of `str` fields in file order: `ruc`, `ubigeo`, `tipo_via`,
+   `nombre_via`, `codigo_zona`, `tipo_zona`, `numero`, `kilometro`, `interior`, `lote`, `departamento`, `manzana`.
+2. `leer_padron_anexo(archivo: IO[bytes]) -> Iterator[LocalAnexo]`, with the same reader, cleaning, limits and
+   errors as Step 4. Its size cap is 200_000_000 bytes. The real file has 9 rows with a bad RUC, which are skipped.
+
+Cases: two rows of the same RUC give two `LocalAnexo`; a header with a leading space is accepted; `-` gives `""`;
+`kilometro` and `interior` land in the right fields; the RUC file's header raises `SourceChanged`; a wrong field
+count raises `SourceChanged`; a bad RUC is skipped.
 
 Test: `uv run pytest -q tests/test_padron.py && uv run mypy src`
 
@@ -121,8 +144,7 @@ Test: `uv run pytest -q tests/test_padron.py && uv run mypy src`
 
 Files: `src/mk_sunat/padron.py`, `tests/test_padron.py`.
 
-1. `componer_direccion(...) -> str`, taking a `Contribuyente` (and, if Step 1 shows the same address columns, a
-   `LocalAnexo`). Parts in this order, each skipped when its value is empty, joined by one space:
+1. `componer_direccion(fila: Contribuyente | LocalAnexo) -> str` (both have the same address columns). Parts in this order, each skipped when its value is empty, joined by one space:
    `{tipo de vía} {nombre de vía}`, `NRO. {número}`, `KM. {kilómetro}`, `MZ. {manzana}`, `LOTE {lote}`,
    `DPTO. {departamento}`, `INT. {interior}`, `{código de zona} {tipo de zona}`.
 2. In the two combined parts, an empty half leaves no extra space. The ubigeo is not part of the text.
@@ -138,7 +160,7 @@ Files: this plan.
 
 Run both readers over the zips in `.secrets/padron/` (download again if missing). Print only row counts, seconds, peak
 memory, and how many rows give an empty address. No row is printed or saved. Both iterators must end without an error
-and the counts must match Step 1's. Memory must stay flat (under 200 MB). Record the figures here; a failure is a bug
+and, on Step 1's files, yield 18,560,772 and 781,770 rows. Memory must stay flat (under 200 MB). Record the figures here; a failure is a bug
 in Steps 4 to 6, fixed with a synthetic test first. Then delete `.secrets/padron/`.
 
 Test: `uv run pytest -q tests/test_padron.py`, and `git status --short` shows only this plan.
@@ -157,7 +179,8 @@ Files: `src/mk_sunat/lookup.py`, `tests/test_lookup.py`.
    source). Call the source under `asyncio.timeout(cfg.timeout_seconds)`; a timeout is `ProviderUnavailable`. `None`
    is `NotFound`. Other errors of the source pass through.
 3. Map the match: `ruc`, name, estado and condición from the row, `direccion_fiscal` from `componer_direccion`,
-   `establishments` from `locales` with the mapping Step 1 writes here, an empty ubigeo as `None`, `source="padron"`,
+   `establishments` from `locales` in their order (`codigo=None`, `tipo=None`, `direccion` from `componer_direccion`),
+   a ubigeo that isn't 6 ASCII digits as `None`, `source="padron"`,
    `fetched_at=descargado_at`. A match for another RUC, or a naive `descargado_at`, raises `ValueError`.
 4. No message or log holds a RUC or a name.
 

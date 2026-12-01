@@ -10,7 +10,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | Phase | Plan | What | Status |
 | --- | --- | --- | --- |
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
-| 2 | not written | RUC and branch (anexo) lookup from SUNAT's padrón files | Next |
+| 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files | In progress |
 | 3 | not written | Exchange rate of the day | Not started |
 | 4 | not written | SIRE purchase and sales registers | Not started |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
@@ -42,6 +42,27 @@ This repo is public: no real RUC, name, address, document number or account deta
 - The official SIRE API only lists a period (RCE purchases, RVIE sales). It never returns PDF, XML or CDR.
 - An emission proof of concept, outside this repo, had a factura signed with a self-signed certificate accepted by
   SUNAT's test environment. Voiding and the guía are unproven.
+
+## Facts: the padrón files (measured 2026-12-01)
+
+- Both download over HTTPS from `https://www.sunat.gob.pe/descargaPRR/` as `padron_reducido_ruc.zip` and
+  `padron_reducido_local_anexo.zip`. The RUC zip, which SUNAT's page links on `www2.sunat.gob.pe`, is also there over
+  HTTPS. Both were last modified that same day; how often they change wasn't measured.
+- Each zip holds one unencrypted `.txt` of the same name. RUC: 396 MB zipped, 1,585,058,683 bytes unzipped,
+  18,560,773 data lines, longest 225 bytes. Anexo: 14 MB zipped, 50,666,761 bytes unzipped, 781,779 data lines,
+  longest 103 bytes.
+- `|` delimiter, LF endings, every line ends in `|`, a header line, no BOM. The anexo header starts with a space.
+- Single-byte Windows-1252, not UTF-8: some bytes are in `0x80`-`0x9f`, a few of them undefined there (`0x81`,
+  `0x8d`). A very few lines are valid UTF-8 inside the same file.
+- An empty value is `-`; a few fields are truly empty. Some values are padded with spaces.
+- RUC columns (15): RUC, name, estado, condición de domicilio, ubigeo, tipo de vía, nombre de vía, código de zona,
+  tipo de zona, número, interior, lote, departamento, manzana, kilómetro. Most rows have no address (ubigeo is `-` in
+  15.8 million).
+- Anexo columns (12): RUC, ubigeo, tipo de vía, nombre de vía, código de zona, tipo de zona, número, kilómetro,
+  interior, lote, departamento, manzana. **No establishment code and no establishment type.** Every row has a ubigeo
+  value.
+- 5 RUC lines have one field too many; in each, a value holds `\|`. No anexo line has a wrong field count.
+- The first field isn't 11 digits in 1 RUC line and 9 anexo lines.
 
 ## Open questions
 
