@@ -17,7 +17,7 @@ portal route. `SunatConfig` accepts `"sol"` and its credentials, but nothing use
 From a release tag. The package is not on PyPI.
 
 ```bash
-uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.0"
+uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.1"
 ```
 
 ## Example
@@ -77,8 +77,12 @@ Perunio charges each successful download.
   always `True`. It doesn't cover `paid_files`.
 - **Before you retry:** when it is `True`, don't retry automatically, or you may pay for the same file twice. Check
   your Perunio account first.
-- **A call you cancel** raises `CancelledError`, with neither field: files already downloaded are lost, and may have
-  been charged.
+- **Other exceptions and cancellation:** an exception that isn't a `SunatError`, `CancelledError` included, keeps its
+  type and also gets `paid_files` when it ends a call that had started downloading. Read it with
+  `getattr(error, "paid_files", ())`, since errors raised before that don't have it. It has no `may_have_billed`, so
+  assume the pending request may have been charged. Under your own `asyncio.timeout` or `wait_for`, you get a
+  `TimeoutError` without it: the files are on its `__cause__`. A `TaskGroup` that cancels the call drops its
+  `CancelledError`, and the files with it, unless you catch it inside the task.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
 

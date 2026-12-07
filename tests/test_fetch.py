@@ -138,6 +138,78 @@ async def test_cancellation_propagates() -> None:
             await task
 
 
+async def test_foreign_exception_keeps_its_type_and_carries_paid_files() -> None:
+    """ERP review: an error that is not a SunatError still carries the paid files."""
+    perunio = Perunio()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        response = await perunio(request)
+        if len(perunio.kinds) == 2:
+            raise RuntimeError("ejemplo")
+        return response
+
+    async with make_client(handler) as client:
+        with pytest.raises(RuntimeError, match="ejemplo") as caught:
+            await fetch_document(CONFIG, KEY, ALL_KINDS, client=client)
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+    assert perunio.kinds == ["pdf", "xml"]
+
+
+async def test_failing_client_close_carries_paid_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ERP review: an error after the last download, closing the client, loses no file."""
+    real_client = httpx.AsyncClient
+
+    class FailingClose(real_client):
+        async def __aexit__(self, *args: object) -> None:
+            raise RuntimeError("ejemplo")
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **_: FailingClose(transport=httpx.MockTransport(Perunio())),
+    )
+
+    with pytest.raises(RuntimeError, match="ejemplo") as caught:
+        await fetch_document(CONFIG, KEY, TWO_KINDS)
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf, FileKind.xml]
+
+
+async def test_cancellation_carries_paid_files() -> None:
+    """ERP review: a cancelled call still hands over the files already paid for."""
+    perunio = Perunio(slow_on=2)
+
+    async with make_client(perunio) as client:
+        task = asyncio.create_task(
+            fetch_document(CONFIG, KEY, TWO_KINDS, client=client)
+        )
+        await perunio.waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await task
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+
+
+async def test_outer_timeout_keeps_paid_files_on_its_cause() -> None:
+    """ERP review: under a caller's own timeout, the files are on the TimeoutError's cause."""
+    perunio = Perunio(slow_on=2)
+
+    async with make_client(perunio) as client:
+        with pytest.raises(TimeoutError) as caught:
+            async with asyncio.timeout(0.05):
+                await fetch_document(CONFIG, KEY, TWO_KINDS, client=client)
+
+    paid = getattr(caught.value.__cause__, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+
+
 @pytest.mark.parametrize(
     ("cfg", "kinds", "error_class", "message"),
     [
