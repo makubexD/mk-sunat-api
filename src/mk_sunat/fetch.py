@@ -26,6 +26,10 @@ async def fetch_document(
 ) -> Fetched:
     """Download a document's files one after another, in the order pdf, xml, cdr.
 
+    Whatever ends the call once downloading has started, a ``SunatError``, any other
+    exception or a cancellation, keeps its type and gets a ``paid_files`` attribute with
+    the files already read.
+
     Args:
         cfg: Its ``timeout_seconds`` bounds the whole call, all files together.
         key: The document to download.
@@ -36,10 +40,6 @@ async def fetch_document(
         ValueError: ``kinds`` is empty or unknown, or no configured provider is supported.
         SunatError: The first failed download. Its ``may_have_billed`` says whether the
             failed one may be charged.
-
-        Whatever ends the call once downloading has started, a ``SunatError``, any other
-        exception or a cancellation, keeps its type and gets a ``paid_files`` attribute
-        with the files already downloaded.
     """
     if not kinds or not kinds <= set(FileKind):
         raise ValueError("kinds must be a non-empty set of FileKind")
@@ -70,14 +70,13 @@ async def _fetch(
     kinds: list[FileKind],
     files: list[DocFile],
 ) -> Fetched:
-    """Download ``kinds``, adding each file to ``files`` as soon as it arrives."""
+    """Download ``kinds`` into ``files``."""
     credits_left: int | None = None
     timed_out = False
     try:
         async with asyncio.timeout(cfg.timeout_seconds):
             for kind in kinds:
-                file, credits_left = await download_file(client, api_key, key, kind)
-                files.append(file)
+                _, credits_left = await download_file(client, api_key, key, kind, files)
     except TimeoutError:
         timed_out = True
     if timed_out:

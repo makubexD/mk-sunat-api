@@ -69,8 +69,7 @@ Behavior the ERP relies on:
 - `fetch_document` downloads one file per kind, one after another, in the order `pdf`, `xml`, `cdr`. The first
   failure ends the call. `cfg.timeout_seconds` covers the whole call, all files together.
 - On Perunio, tipo `"09"` raises `NotDownloadable`, an `InvalidKey`: it doesn't serve guías.
-- A cancelled call raises `CancelledError`, which carries `paid_files` (§4). An outer `asyncio.timeout` or
-  `wait_for` raises `TimeoutError` with that `CancelledError` as its `__cause__`, and a `TaskGroup` drops it. Rely on
+- A cancelled call raises `CancelledError` and loses `paid_files`, which may have been charged. Rely on
   `cfg.timeout_seconds`, not on an outer timeout.
 - `lookup_ruc` validates the RUC check digit before calling the source. The library makes no network call for it.
   `PadronSource` is a protocol the ERP implements over its own database:
@@ -111,10 +110,6 @@ Outside `SunatError`: `DocKey` raises pydantic's `ValidationError` for a wrong P
 `fetch_document` raises `ValueError` for empty or unknown `kinds`, or `providers` without `"perunio"`; `lookup_ruc`
 raises `ValueError` for a match with another RUC or a naive `descargado_at`, and other errors of its source pass
 through.
-
-Any other exception that ends `fetch_document` after downloading started, `CancelledError` included, keeps its type
-and gets a `paid_files` attribute (empty when nothing was downloaded). Read it with
-`getattr(error, "paid_files", ())`. It has no `may_have_billed`: assume the pending request may have been charged.
 
 ## 5. Config
 
@@ -160,8 +155,15 @@ Changelog:
   `Establishment` (`codigo` and `tipo` may be None). New `NotDownloadable`, a subclass of `InvalidKey`, for
   `NO_DESCARGABLE` and for guías. The former §8 items 1 to 13, accepted on 2026-12-01, are now in §1 to §4.
   `exchange_rate`, `list_register` and the SOL provider are still not in it.
-- `v0.2.1`: `paid_files` is also on exceptions that aren't a `SunatError`, cancellation included (§3, §4).
 
 ## 8. Proposed changes (not agreed yet)
 
-None.
+1. `v0.2.1`, from the ERP review of its adapter. Replaces the first sentence of the cancellation bullet in §3 and
+   extends §4:
+   - Any exception that ends `fetch_document` after downloading started, `CancelledError` included, keeps its type
+     and has `paid_files` (empty when nothing was downloaded). For one that isn't a `SunatError`, read it with
+     `getattr(error, "paid_files", ())`; it has no `may_have_billed`, so assume the pending request was charged.
+   - A cancelled call's files are on the `CancelledError` caught inside the task, or from the task's first `await` or
+     `result()`. An outer `asyncio.timeout` or `wait_for` raises `TimeoutError` with them on its `__cause__`.
+   - `paid_files` may include the file of the request that failed, when it was read in full and the failure came
+     while the response closed.

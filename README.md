@@ -67,7 +67,7 @@ Perunio charges each successful download.
 
 - **A repeat download is charged again.** The library keeps no files and has no cache, so store what you get. It
   never retries on its own.
-- **`error.paid_files`:** the files this call had already downloaded, and been charged for, before it failed. Save
+- **`error.paid_files`:** the files this call had already downloaded, and been charged for, when it failed. Save
   them, and ask only for the missing kinds.
 - **`error.may_have_billed`:** whether the request that failed may have been charged too. It is `False` when the
   request never left (a connection that failed or timed out) or Perunio answered with an error status below 500. It
@@ -80,9 +80,11 @@ Perunio charges each successful download.
 - **Other exceptions and cancellation:** an exception that isn't a `SunatError`, `CancelledError` included, keeps its
   type and also gets `paid_files` when it ends a call that had started downloading. Read it with
   `getattr(error, "paid_files", ())`, since errors raised before that don't have it. It has no `may_have_billed`, so
-  assume the pending request may have been charged. Under your own `asyncio.timeout` or `wait_for`, you get a
-  `TimeoutError` without it: the files are on its `__cause__`. A `TaskGroup` that cancels the call drops its
-  `CancelledError`, and the files with it, unless you catch it inside the task.
+  assume the pending request may have been charged. Copy the files out and drop the exception: its traceback still
+  references the request.
+- **Where a cancelled call's files are:** on the `CancelledError` you catch inside the task, or from the first
+  `await` or `result()` of the task; later reads get a new one without them. Under your own `asyncio.timeout` or
+  `wait_for` you get a `TimeoutError`, and the files are on its `__cause__`.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
 
