@@ -163,7 +163,7 @@ Changelog:
    - Any exception that ends `fetch_document` after downloading started, `CancelledError` included, keeps its type
      and has `paid_files` (empty when nothing was downloaded). For one that isn't a `SunatError`, read it with
      `getattr(error, "paid_files", ())`; it has no `may_have_billed`, so assume the pending request was charged.
-   - A cancelled call's files are on the `CancelledError` caught inside the task, or from the task's first `await` or
-     `result()`. An outer `asyncio.timeout` or `wait_for` raises `TimeoutError` with them on its `__cause__`.
+   - A cancelled call's files are on the `CancelledError` caught inside the task, or from the task's first `await`,
+     `result()` or `exception()`. An outer `asyncio.timeout` or `wait_for` raises `TimeoutError` with them on its `__cause__`.
    - `paid_files` may include the file of the request that failed, when it was read in full and the failure came
      while the response closed.

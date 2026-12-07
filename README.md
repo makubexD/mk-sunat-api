@@ -74,7 +74,9 @@ Perunio charges each successful download.
   is `True` for any 5xx, since a server or gateway error can come after the charge. It is also `True` when the
   request may have reached Perunio and no complete, usable answer was read: a later timeout, a dropped connection, or
   a file that is compressed, too large or not the kind asked for. When the whole call exceeds `timeout_seconds`, it is
-  always `True`. It doesn't cover `paid_files`.
+  always `True`. It says nothing about the
+  earlier files in `paid_files`. If the failure came while the response of a fully read file was closing, that file is
+  in `paid_files` even though the flag refers to its request: you have it, so don't ask for it again.
 - **Before you retry:** when it is `True`, don't retry automatically, or you may pay for the same file twice. Check
   your Perunio account first.
 - **Other exceptions and cancellation:** an exception that isn't a `SunatError`, `CancelledError` included, keeps its
@@ -83,7 +85,7 @@ Perunio charges each successful download.
   assume the pending request may have been charged. Copy the files out and drop the exception: its traceback still
   references the request.
 - **Where a cancelled call's files are:** on the `CancelledError` you catch inside the task, or from the first
-  `await` or `result()` of the task; later reads get a new one without them. Under your own `asyncio.timeout` or
+  `await`, `result()` or `exception()` of the task; later reads get a new one without them. Under your own `asyncio.timeout` or
   `wait_for` you get a `TimeoutError`, and the files are on its `__cause__`.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
