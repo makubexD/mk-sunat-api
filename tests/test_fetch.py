@@ -1,7 +1,7 @@
 """Step 7: fetch_document and the public surface."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -136,6 +136,138 @@ async def test_cancellation_propagates() -> None:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_foreign_exception_keeps_its_type_and_carries_paid_files() -> None:
+    """ERP review: an error that is not a SunatError still carries the paid files."""
+    perunio = Perunio()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        response = await perunio(request)
+        if len(perunio.kinds) == 2:
+            raise RuntimeError("ejemplo")
+        return response
+
+    async with make_client(handler) as client:
+        with pytest.raises(RuntimeError, match="ejemplo") as caught:
+            await fetch_document(CONFIG, KEY, ALL_KINDS, client=client)
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+    assert perunio.kinds == ["pdf", "xml"]
+
+
+async def test_failing_client_close_carries_paid_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ERP review: an error after the last download, closing the client, loses no file."""
+    real_client = httpx.AsyncClient
+
+    class FailingClose(real_client):
+        async def __aexit__(self, *args: object) -> None:
+            raise RuntimeError("ejemplo")
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **_: FailingClose(transport=httpx.MockTransport(Perunio())),
+    )
+
+    with pytest.raises(RuntimeError, match="ejemplo") as caught:
+        await fetch_document(CONFIG, KEY, TWO_KINDS)
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf, FileKind.xml]
+
+
+async def test_cancellation_carries_paid_files() -> None:
+    """ERP review: a cancelled call still hands over the files already paid for."""
+    perunio = Perunio(slow_on=2)
+
+    async with make_client(perunio) as client:
+        task = asyncio.create_task(
+            fetch_document(CONFIG, KEY, TWO_KINDS, client=client)
+        )
+        await perunio.waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await task
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+
+
+async def test_outer_timeout_keeps_paid_files_on_its_cause() -> None:
+    """ERP review: under a caller's own timeout, the files are on the TimeoutError's cause."""
+    perunio = Perunio(slow_on=2)
+
+    async with make_client(perunio) as client:
+        with pytest.raises(TimeoutError) as caught:
+            async with asyncio.timeout(0.05):
+                await fetch_document(CONFIG, KEY, TWO_KINDS, client=client)
+
+    paid = getattr(caught.value.__cause__, "paid_files", ())
+    assert [file.kind for file in paid] == [FileKind.pdf]
+
+
+class ClosingStream(httpx.AsyncByteStream):
+    """A complete body whose close then blocks or fails."""
+
+    def __init__(self, body: bytes, error: Exception | None) -> None:
+        self.body = body
+        self.error = error
+        self.closing = asyncio.Event()
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.body
+
+    async def aclose(self) -> None:
+        self.closing.set()
+        if self.error is not None:
+            raise self.error
+        await asyncio.sleep(10)
+
+
+@pytest.mark.parametrize(
+    ("close_error", "raised"),
+    [
+        (None, asyncio.CancelledError),
+        (RuntimeError("ejemplo"), RuntimeError),
+        (httpx.ReadError("ejemplo"), ProviderUnavailable),
+    ],
+)
+async def test_file_read_before_a_failed_close_is_paid(
+    close_error: Exception | None, raised: type[BaseException]
+) -> None:
+    """ERP review: a file read in full is kept, whatever happens while its response closes."""
+    stream = ClosingStream(BODIES["pdf"], close_error)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=stream)
+
+    async with make_client(handler) as client:
+        task = asyncio.create_task(fetch_document(CONFIG, KEY, client=client))
+        await stream.closing.wait()
+        if close_error is None:
+            task.cancel()
+        with pytest.raises(raised) as caught:
+            await task
+
+    paid = getattr(caught.value, "paid_files", ())
+    assert [file.content for file in paid] == [BODIES["pdf"]]
+
+
+async def test_foreign_exception_before_any_file_has_empty_paid_files() -> None:
+    """ERP review: with nothing downloaded, paid_files is there and empty."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("ejemplo")
+
+    async with make_client(handler) as client:
+        with pytest.raises(RuntimeError) as caught:
+            await fetch_document(CONFIG, KEY, client=client)
+
+    assert getattr(caught.value, "paid_files", None) == ()
 
 
 @pytest.mark.parametrize(

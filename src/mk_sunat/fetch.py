@@ -8,7 +8,7 @@ import httpx
 from pydantic import SecretStr
 
 from mk_sunat.config import SunatConfig
-from mk_sunat.errors import AuthFailed, ProviderUnavailable, SunatError
+from mk_sunat.errors import AuthFailed, ProviderUnavailable
 from mk_sunat.perunio import download_file
 from mk_sunat.types import DocFile, DocKey, Fetched, FileKind
 
@@ -26,6 +26,10 @@ async def fetch_document(
 ) -> Fetched:
     """Download a document's files one after another, in the order pdf, xml, cdr.
 
+    Whatever ends the call once downloading has started, a ``SunatError``, any other
+    exception or a cancellation, keeps its type and gets a ``paid_files`` attribute with
+    the files already read.
+
     Args:
         cfg: Its ``timeout_seconds`` bounds the whole call, all files together.
         key: The document to download.
@@ -34,8 +38,8 @@ async def fetch_document(
 
     Raises:
         ValueError: ``kinds`` is empty or unknown, or no configured provider is supported.
-        SunatError: The first failed download. Its ``paid_files`` holds the files already
-            downloaded, and ``may_have_billed`` says whether the failed one may be charged.
+        SunatError: The first failed download. Its ``may_have_billed`` says whether the
+            failed one may be charged.
     """
     if not kinds or not kinds <= set(FileKind):
         raise ValueError("kinds must be a non-empty set of FileKind")
@@ -46,10 +50,16 @@ async def fetch_document(
         raise AuthFailed("the Perunio API key is missing or malformed")
 
     ordered = [kind for kind in FileKind if kind in kinds]
-    if client is not None:
-        return await _fetch(cfg, client, api_key, key, ordered)
-    async with httpx.AsyncClient(timeout=cfg.timeout_seconds) as owned:
-        return await _fetch(cfg, owned, api_key, key, ordered)
+    files: list[DocFile] = []
+    try:
+        if client is not None:
+            return await _fetch(cfg, client, api_key, key, ordered, files)
+        async with httpx.AsyncClient(timeout=cfg.timeout_seconds) as owned:
+            return await _fetch(cfg, owned, api_key, key, ordered, files)
+    except BaseException as error:
+        # BaseException, so a cancellation carries them too. It is always re-raised.
+        error.paid_files = tuple(files)  # type: ignore[attr-defined]  # added to foreign types
+        raise
 
 
 async def _fetch(
@@ -58,26 +68,21 @@ async def _fetch(
     api_key: SecretStr,
     key: DocKey,
     kinds: list[FileKind],
+    files: list[DocFile],
 ) -> Fetched:
-    files: list[DocFile] = []
+    """Download ``kinds`` into ``files``."""
     credits_left: int | None = None
     timed_out = False
     try:
         async with asyncio.timeout(cfg.timeout_seconds):
             for kind in kinds:
-                file, credits_left = await download_file(client, api_key, key, kind)
-                files.append(file)
+                _, credits_left = await download_file(client, api_key, key, kind, files)
     except TimeoutError:
         timed_out = True
-    except SunatError as error:
-        error.paid_files = tuple(files)
-        raise
     if timed_out:
         # Raised outside the except: the chained cancellation's frames hold the request and its key.
         # The request may or may not have left, so it counts as possibly billed.
-        raise ProviderUnavailable(
-            "the download timed out", may_have_billed=True, paid_files=tuple(files)
-        )
+        raise ProviderUnavailable("the download timed out", may_have_billed=True)
     return Fetched(
         key=key,
         files=tuple(files),

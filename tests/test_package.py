@@ -36,13 +36,13 @@ EXPORTED = (
 
 
 def test_version_is_declared() -> None:
-    """Step 10: the package declares version 0.2.0."""
-    assert mk_sunat.__version__ == "0.2.0"
+    """Step 10: the package declares version 0.2.1."""
+    assert mk_sunat.__version__ == "0.2.1"
 
 
 def test_installed_metadata_matches() -> None:
-    """Step 10: the installed version, read from __version__, is 0.2.0."""
-    assert version("mk-sunat-api") == "0.2.0"
+    """Step 10: the installed version, read from __version__, is 0.2.1."""
+    assert version("mk-sunat-api") == "0.2.1"
 
 
 def test_all_lists_the_public_surface() -> None:

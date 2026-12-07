@@ -2,8 +2,9 @@
 
 import hashlib
 import re
-from collections.abc import Generator
+from collections.abc import AsyncIterable, Callable, Generator
 from dataclasses import dataclass
+from typing import cast
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
@@ -83,9 +84,16 @@ class _ErrorBody(BaseModel):
 
 
 async def download_file(
-    client: httpx.AsyncClient, api_key: SecretStr, key: DocKey, kind: FileKind
+    client: httpx.AsyncClient,
+    api_key: SecretStr,
+    key: DocKey,
+    kind: FileKind,
+    files: list[DocFile],
 ) -> tuple[DocFile, int | None]:
     """Download one file of a document. One request, never retried.
+
+    The file is added to ``files`` as soon as it is read, before the response closes, so the
+    caller keeps it even when the call then fails.
 
     Returns:
         The file, and the downloads left on the account when Perunio says so.
@@ -108,28 +116,37 @@ async def download_file(
         f"{BASE_URL}/{_REGISTROS[key.modo]}/{key.ruc_emisor}/{key.tipo}"
         f"/{key.serie}/{key.numero}/{kind.value}"
     )
-    answer = await _exchange(client, api_key, url)
+    count_before = len(files)
+
+    def keep(received: _Answer) -> None:
+        content = received.content
+        start = content.removeprefix(_UTF8_BOM).lstrip()
+        if start.startswith(_SIGNATURES[kind]):
+            files.append(
+                DocFile(
+                    kind=kind,
+                    filename=_filename(received.disposition, key, kind, start),
+                    content=content,
+                    sha256=hashlib.sha256(content).hexdigest(),
+                )
+            )
+
+    answer = await _exchange(client, api_key, url, keep)
     # Raised here, so the traceback keeps no frame that holds the request or its key.
     if isinstance(answer, SunatError):
         raise answer
-    content = answer.content
-
-    start = content.removeprefix(_UTF8_BOM).lstrip()
-    if not start.startswith(_SIGNATURES[kind]):
+    if len(files) == count_before:
         raise SourceChanged(
             f"Perunio's answer is not a {kind.value} file", may_have_billed=True
         )
-    file = DocFile(
-        kind=kind,
-        filename=_filename(answer.disposition, key, kind, start),
-        content=content,
-        sha256=hashlib.sha256(content).hexdigest(),
-    )
-    return file, _header_count(answer.credits_header)
+    return files[-1], _header_count(answer.credits_header)
 
 
 async def _exchange(
-    client: httpx.AsyncClient, api_key: SecretStr, url: str
+    client: httpx.AsyncClient,
+    api_key: SecretStr,
+    url: str,
+    keep: Callable[[_Answer], None],
 ) -> _Answer | SunatError:
     """Send the one request. A failure is returned, not raised."""
     status: int | None = None
@@ -150,7 +167,13 @@ async def _exchange(
                 failure = SourceChanged(
                     "Perunio compressed its answer", may_have_billed=True
                 )
-            elif (content := await _read_capped(response, MAX_FILE_BYTES)) is None:
+            # The stream itself: httpx's own iterators close the response before returning,
+            # and a failing close would lose a file already read. It isn't compressed here.
+            elif (
+                content := await _read_capped(
+                    cast(httpx.AsyncByteStream, response.stream), MAX_FILE_BYTES
+                )
+            ) is None:
                 failure = SourceChanged(
                     "Perunio's file is too large", may_have_billed=True
                 )
@@ -160,6 +183,7 @@ async def _exchange(
                     disposition=response.headers.get("Content-Disposition", ""),
                     credits_header=response.headers.get(CREDITS_HEADER, ""),
                 )
+                keep(answer)
     except httpx.HTTPError as error:
         # An error status already says what happened, whatever fails after it.
         if failure is None:
@@ -205,7 +229,7 @@ async def _read_error_code(response: httpx.Response) -> str | None:
     if _is_compressed(response):
         return None
     try:
-        body = await _read_capped(response, MAX_ERROR_BYTES)
+        body = await _read_capped(response.aiter_bytes(), MAX_ERROR_BYTES)
     except httpx.HTTPError:
         return None
     if body is None:
@@ -217,10 +241,10 @@ async def _read_error_code(response: httpx.Response) -> str | None:
     return code if _ERROR_CODE.fullmatch(code) else None
 
 
-async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
+async def _read_capped(chunks: AsyncIterable[bytes], limit: int) -> bytes | None:
     """Return the body, or None when it is larger than the limit."""
     body = bytearray()
-    async for chunk in response.aiter_bytes():
+    async for chunk in chunks:
         body += chunk
         if len(body) > limit:
             return None

@@ -17,7 +17,7 @@ portal route. `SunatConfig` accepts `"sol"` and its credentials, but nothing use
 From a release tag. The package is not on PyPI.
 
 ```bash
-uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.0"
+uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.1"
 ```
 
 ## Example
@@ -67,18 +67,26 @@ Perunio charges each successful download.
 
 - **A repeat download is charged again.** The library keeps no files and has no cache, so store what you get. It
   never retries on its own.
-- **`error.paid_files`:** the files this call had already downloaded, and been charged for, before it failed. Save
+- **`error.paid_files`:** the files this call had already downloaded, and been charged for, when it failed. Save
   them, and ask only for the missing kinds.
 - **`error.may_have_billed`:** whether the request that failed may have been charged too. It is `False` when the
   request never left (a connection that failed or timed out) or Perunio answered with an error status below 500. It
   is `True` for any 5xx, since a server or gateway error can come after the charge. It is also `True` when the
   request may have reached Perunio and no complete, usable answer was read: a later timeout, a dropped connection, or
   a file that is compressed, too large or not the kind asked for. When the whole call exceeds `timeout_seconds`, it is
-  always `True`. It doesn't cover `paid_files`.
+  always `True`. It says nothing about the
+  earlier files in `paid_files`. If the failure came while the response of a fully read file was closing, that file is
+  in `paid_files` even though the flag refers to its request: you have it, so don't ask for it again.
 - **Before you retry:** when it is `True`, don't retry automatically, or you may pay for the same file twice. Check
   your Perunio account first.
-- **A call you cancel** raises `CancelledError`, with neither field: files already downloaded are lost, and may have
-  been charged.
+- **Other exceptions and cancellation:** an exception that isn't a `SunatError`, `CancelledError` included, keeps its
+  type and also gets `paid_files` when it ends a call that had started downloading. Read it with
+  `getattr(error, "paid_files", ())`, since errors raised before that don't have it. It has no `may_have_billed`, so
+  assume the pending request may have been charged. Copy the files out and drop the exception: its traceback still
+  references the request.
+- **Where a cancelled call's files are:** on the `CancelledError` you catch inside the task, or from the first
+  `await`, `result()` or `exception()` of the task; later reads get a new one without them. Under your own `asyncio.timeout` or
+  `wait_for` you get a `TimeoutError`, and the files are on its `__cause__`.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
 

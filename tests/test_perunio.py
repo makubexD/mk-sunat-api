@@ -62,7 +62,7 @@ async def download(
     async with httpx.AsyncClient(
         transport=transport, follow_redirects=follow_redirects
     ) as client:
-        return await download_file(client, API_KEY, key or make_key(), kind)
+        return await download_file(client, API_KEY, key or make_key(), kind, [])
 
 
 @pytest.mark.parametrize(
@@ -437,7 +437,7 @@ async def test_client_auth_does_not_replace_the_key() -> None:
     async with httpx.AsyncClient(
         transport=transport, auth=("otro", "ejemplo")
     ) as client:
-        await download_file(client, API_KEY, make_key(), FileKind.pdf)
+        await download_file(client, API_KEY, make_key(), FileKind.pdf, [])
 
     assert requests[0].headers["Authorization"] == "Bearer synthetic-key"
 
