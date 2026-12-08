@@ -12,7 +12,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
 | 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files; release `v0.2.0` | Done (the ERP coordinator tags `v0.2.0`) |
 | 3 | not written | Exchange rate of the day | Postponed 2026-12-01, waiting for the ERP coordinator (below) |
-| 4 | not written | SIRE purchase and sales registers | Not started |
+| 4 | `docs/plan-sunat-sire.md` | SIRE purchase and sales registers, `v0.3.0` | Done on synthetic data (the ERP coordinator tags `v0.3.0`); **not tried against SUNAT**: the live check is open (below) |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
 
 ## Decisions
@@ -136,6 +136,32 @@ Apply these then; §1 to §5 of the contract don't change before that.
    doesn't show is just `NotFound`, no clock is needed and the signature stays. If the check lets the latest-earlier
    rule survive, a future date must still not get an older rate: then add an optional keyword-only clock, proposed in
    §8.
+
+## Phase 4: the SIRE live check (open)
+
+`list_register` was built from third-party copies and notes of SUNAT's manuals; no call to SUNAT was made. The SIRE
+has no test environment, so the first check reads the real company's data. Run it only with the owner present, and
+commit nothing from it.
+
+### What the owner creates in SOL first
+
+1. **API credentials:** in SOL, Empresas, "Credenciales de API SUNAT", "Gestión Credenciales de API SUNAT". Register
+   an application with the URI "MIGE RCE y RVIE - SIRE" and keep the `client_id` and `client_secret`. If the company
+   already has an application that another system uses, don't regenerate its secret.
+2. **A secondary SOL user** for this library, with only the SIRE consultation options. The exact option names are not
+   known to us, and the API can also file a register, so give it nothing that does.
+3. **The values** go in `.secrets/` (gitignored): RUC, SOL user, its password, `client_id`, `client_secret`.
+4. **A period to read:** a recent closed month with few documents, and what SOL shows for it, to compare.
+
+### What the check must confirm
+
+- The token request, with the username as the RUC followed by the user and no separator, and with a secondary user.
+- That the export works for an open and for an already filed period, how long it takes, and its ticket states.
+- The header labels and column order of both files, their UTF-8 encoding and one file per ticket.
+- That the amounts, credit notes and a USD row match what SOL shows.
+- What the rows that can't make a `DocKey` hold (other types, ranges, suppliers without a RUC), and the identity
+  document codes.
+- What an empty period answers.
 
 ## Open questions
 

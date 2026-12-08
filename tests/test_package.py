@@ -1,4 +1,4 @@
-"""Steps 1 and 10: the package version and its public surface."""
+"""Plan sire step 5: the package version and its public surface."""
 
 from importlib.metadata import version
 
@@ -23,6 +23,7 @@ EXPORTED = (
     "PadronSource",
     "ProviderUnavailable",
     "QuotaExhausted",
+    "RegisterEntry",
     "SourceChanged",
     "SunatConfig",
     "SunatError",
@@ -31,26 +32,27 @@ EXPORTED = (
     "fetch_document",
     "leer_padron_anexo",
     "leer_padron_ruc",
+    "list_register",
     "lookup_ruc",
 )
 
 
 def test_version_is_declared() -> None:
-    """Step 10: the package declares version 0.2.1."""
-    assert mk_sunat.__version__ == "0.2.1"
+    """Plan sire step 5: the package declares version 0.3.0."""
+    assert mk_sunat.__version__ == "0.3.0"
 
 
 def test_installed_metadata_matches() -> None:
-    """Step 10: the installed version, read from __version__, is 0.2.1."""
-    assert version("mk-sunat-api") == "0.2.1"
+    """Plan sire step 5: the installed version, read from __version__, is 0.3.0."""
+    assert version("mk-sunat-api") == "0.3.0"
 
 
 def test_all_lists_the_public_surface() -> None:
-    """Step 10: __all__ names exactly the public surface."""
+    """Plan sire step 5: __all__ names exactly the public surface."""
     assert sorted(mk_sunat.__all__) == sorted(EXPORTED)
 
 
 @pytest.mark.parametrize("name", EXPORTED)
 def test_exported_name_imports(name: str) -> None:
-    """Step 10: every exported name imports from mk_sunat."""
+    """Plan sire step 5: every exported name imports from mk_sunat."""
     assert hasattr(mk_sunat, name)
