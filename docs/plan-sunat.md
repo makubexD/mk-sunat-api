@@ -12,7 +12,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
 | 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files; release `v0.2.0` | Done (the ERP coordinator tags `v0.2.0`) |
 | 3 | not written | Exchange rate of the day | Postponed 2026-12-01, waiting for the ERP coordinator (below) |
-| 4 | `docs/plan-sunat-sire.md` | SIRE purchase and sales registers, `v0.3.0` | Built on synthetic data; **not tried against SUNAT** (below) |
+| 4 | `docs/plan-sunat-sire.md` | SIRE purchase and sales registers, `v0.3.0` | Done on synthetic data (the ERP coordinator tags `v0.3.0`); **not tried against SUNAT**: the live check is open (below) |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
 
 ## Decisions

@@ -178,3 +178,13 @@ Changelog:
   every row is returned, and a new `tipo_doc_contraparte`. New config fields `sire_client_id` and
   `sire_client_secret`. The former §8 items 1 to 8, accepted on 2026-12-08, are now in §2 to §5. `exchange_rate` and
   the SOL provider are still not in it.
+
+## 8. Proposed changes (not agreed yet)
+
+Proposed after the review of `list_register` (2026-12-08). The code in `v0.3.0` already behaves this way.
+
+1. **Size limits (§4):** a register download over 10 MiB zipped, 50 MB unzipped, 500,000 lines or 10,000 characters in
+   a line raises `SourceChanged`. A very large month could reach them.
+2. **Untrusted text (§2):** the text fields of `RegisterEntry` come from outside and are not filtered, control
+   characters included. The ERP escapes them for HTML, CSV (a name may start with `=`) and logs, and checks a document
+   number before treating it as a RUC.
