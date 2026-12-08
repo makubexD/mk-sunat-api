@@ -25,6 +25,7 @@ def header(register: Register) -> list[str]:
             7: "Serie del CDP",
             8: "Nro CP o Doc. Nro Inicial (Rango)",
             9: "Nro Final (Rango)",
+            10: "Tipo Doc Identidad",
             11: "Nro Doc Identidad",
             12: "Apellidos Nombres/ Razón Social",
             14: "BI Gravada",
@@ -38,6 +39,7 @@ def header(register: Register) -> list[str]:
             7: "Serie del CDP",
             9: "Nro CP o Doc. Nro Inicial (Rango)",
             10: "Nro Final (Rango)",
+            11: "Tipo Doc Identidad",
             12: "Nro Doc Identidad",
             13: "Apellidos Nombres/ Razón Social",
             14: "BI Gravado DG",
@@ -64,6 +66,7 @@ def sale(**changes: str) -> str:
         "serie": "F001",
         "numero": "7",
         "final": "",
+        "tipo_documento": "6",
         "documento": OTHER_RUC,
         "nombre": "Cliente Ejemplo",
         "base": "100.00",
@@ -82,6 +85,7 @@ def sale(**changes: str) -> str:
         "serie": 7,
         "numero": 8,
         "final": 9,
+        "tipo_documento": 10,
         "documento": 11,
         "nombre": 12,
         "base": 14,
@@ -105,6 +109,7 @@ def purchase(documento: str = OTHER_RUC) -> str:
         6: "01",
         7: "F001",
         9: "00000012",
+        11: "6",
         12: documento,
         13: "Proveedor Ejemplo",
         14: "100",
@@ -141,8 +146,9 @@ def test_reads_a_sale() -> None:
     """Plan sire step 3: a factura in ventas is one entry issued by the taxpayer."""
     [entry] = read("ventas", sale())
 
-    assert (entry.key.ruc_emisor, entry.key.modo) == (RUC, "emitido")
-    assert (entry.key.tipo, entry.key.serie, entry.key.numero) == ("01", "F001", 7)
+    assert (entry.ruc_emisor, entry.modo) == (RUC, "emitido")
+    assert (entry.tipo, entry.serie, entry.numero) == ("01", "F001", "7")
+    assert (entry.numero_final, entry.tipo_doc_contraparte) == ("", "6")
     assert entry.fecha_emision == date(2026, 7, 1)
     assert (entry.base, entry.igv, entry.total) == (
         Decimal(100),
@@ -176,8 +182,8 @@ def test_reads_a_purchase() -> None:
     """Plan sire step 3: a purchase sums its three base and IGV pairs."""
     [entry] = read("compras", purchase())
 
-    assert (entry.key.ruc_emisor, entry.key.modo) == (OTHER_RUC, "recibido")
-    assert entry.key.numero == 12
+    assert (entry.ruc_emisor, entry.modo) == (OTHER_RUC, "recibido")
+    assert entry.numero == "00000012"
     assert (entry.base, entry.igv) == (Decimal(160), Decimal("28.8"))
     assert entry.total == Decimal("188.8")
 
@@ -205,16 +211,19 @@ def test_header_only_is_empty(register: Register) -> None:
 
 def test_sale_to_a_dni() -> None:
     """Plan sire step 3: a boleta's DNI is the counterparty document."""
-    [entry] = read("ventas", sale(tipo="03", serie="B001", documento="00000001"))
+    row = sale(tipo="03", serie="B001", tipo_documento="1", documento="00000001")
+    [entry] = read("ventas", row)
 
-    assert entry.ruc_contraparte == "00000001"
+    assert (entry.tipo_doc_contraparte, entry.ruc_contraparte) == ("1", "00000001")
 
 
 def test_sale_without_a_customer() -> None:
     """Plan sire step 3: a dash means there is no counterparty."""
-    [entry] = read("ventas", sale(tipo="03", documento="-", nombre="-"))
+    row = sale(tipo="03", tipo_documento="-", documento="-", nombre="-")
+    [entry] = read("ventas", row)
 
-    assert (entry.ruc_contraparte, entry.razon_social_contraparte) == ("", "")
+    assert (entry.tipo_doc_contraparte, entry.ruc_contraparte) == ("", "")
+    assert entry.razon_social_contraparte == ""
 
 
 def test_range_of_one() -> None:
@@ -222,30 +231,51 @@ def test_range_of_one() -> None:
     assert len(read("ventas", sale(final="7"))) == 1
 
 
-def test_rows_that_do_not_fit_fail_the_whole_call() -> None:
-    """Plan sire step 3: no partial register; the message counts the misfits."""
-    with pytest.raises(SourceChanged, match=r"2 of 3 rows .*tipos: 12, 14\)"):
-        read(
-            "ventas",
-            sale(),
-            sale(tipo="14", serie="S001"),
-            sale(tipo="12", serie="001"),
-        )
+def test_range_is_one_entry() -> None:
+    """Plan sire step 6: a range of documents is returned with both ends."""
+    [entry] = read("ventas", sale(numero="1", final="5"))
+
+    assert (entry.numero, entry.numero_final) == ("1", "5")
 
 
-@pytest.mark.parametrize(
-    ("register", "row"),
-    [
-        ("ventas", sale(numero="1", final="5")),
-        ("ventas", sale(numero="A1")),
-        ("compras", purchase(documento="00000001")),
-    ],
-    ids=["range", "letters in numero", "supplier with a DNI"],
-)
-def test_row_that_cannot_be_a_key(register: Register, row: str) -> None:
-    """Plan sire step 3: a row that no DocKey can hold is refused."""
-    with pytest.raises(SourceChanged, match="1 of 1"):
-        read(register, row)
+def test_rows_of_any_tipo_are_returned() -> None:
+    """Plan sire step 6: tipos and series no DocKey takes come back as written."""
+    entries = read(
+        "ventas",
+        sale(tipo="14", serie="S001"),
+        sale(tipo="12", serie="001"),
+        sale(),
+    )
+
+    assert [(entry.tipo, entry.serie) for entry in entries] == [
+        ("14", "S001"),
+        ("12", "001"),
+        ("01", "F001"),
+    ]
+
+
+def test_numero_with_letters_is_returned() -> None:
+    """Plan sire step 6: numero is text, not converted."""
+    [entry] = read("ventas", sale(numero="A1"))
+
+    assert entry.numero == "A1"
+
+
+def test_purchase_from_a_supplier_without_a_ruc() -> None:
+    """Plan sire step 6: the supplier's document is the issuer, RUC or not."""
+    [entry] = read("compras", purchase(documento="00000001"))
+
+    assert entry.ruc_emisor == "00000001"
+
+
+def test_moved_document_type_column() -> None:
+    """Plan sire step 6: the document type column is checked in the header."""
+    labels = header("ventas")
+    labels[10] = "Columna 10"
+    content = zipped("\n".join(["|".join(labels), sale()]).encode())
+
+    with pytest.raises(SourceChanged, match="column 11"):
+        leer_propuesta(content, "ventas", RUC, PERIOD)
 
 
 @pytest.mark.parametrize(

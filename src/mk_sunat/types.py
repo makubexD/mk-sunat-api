@@ -125,17 +125,28 @@ class Taxpayer(_Frozen):
 class RegisterEntry(_Frozen):
     """One row of the SIRE purchase or sales register.
 
+    The text fields are as the register gives them, stripped and not validated, so a
+    row may not make a ``DocKey``; ``""`` means none. ``numero`` and ``numero_final``
+    keep their leading zeros, and ``numero_final`` ends a range. ``ruc_emisor`` in
+    purchases is the supplier's document, which may not be a RUC.
+    ``tipo_doc_contraparte`` is SUNAT's identity document code (such as ``6`` RUC or
+    ``1`` DNI), and ``ruc_contraparte`` that document's number, whatever its type.
+
     ``base``, ``igv`` and ``total`` are in the currency the taxpayer keeps its books in
-    (soles for almost all), even when ``moneda`` is another. ``ruc_contraparte`` is the
-    counterparty's document number as the register gives it, which in sales may be a DNI
-    or another document, and ``""`` when there is none.
+    (soles for almost all), even when ``moneda`` is another.
     """
 
-    key: DocKey
+    ruc_emisor: str
+    tipo: str
+    serie: str
+    numero: str
+    numero_final: str
+    modo: Literal["recibido", "emitido"]
     fecha_emision: date
     moneda: str
     base: Decimal
     igv: Decimal
     total: Decimal
+    tipo_doc_contraparte: str
     ruc_contraparte: str
     razon_social_contraparte: str

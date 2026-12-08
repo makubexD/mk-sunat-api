@@ -13,8 +13,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from mk_sunat.errors import InvalidKey, SourceChanged
-from mk_sunat.types import DocKey, RegisterEntry
+from mk_sunat.errors import SourceChanged
+from mk_sunat.types import RegisterEntry
 
 Register = Literal["compras", "ventas"]
 
@@ -32,8 +32,6 @@ _ZIP_ERRORS = (
 _AMOUNT = re.compile(r"-?[0-9]{1,15}(\.[0-9]{1,10})?")
 _CURRENCY = re.compile(r"[A-Z]{3}")
 _DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
-_NUMERO = re.compile(r"[0-9]{1,12}")
-_TIPO = re.compile(r"[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -53,6 +51,7 @@ class _Layout:
     serie: _Column
     numero: _Column
     numero_final: _Column
+    tipo_documento: _Column
     documento: _Column
     nombre: _Column
     base: tuple[_Column, ...]
@@ -69,6 +68,7 @@ class _Layout:
             self.serie,
             self.numero,
             self.numero_final,
+            self.tipo_documento,
             self.documento,
             self.nombre,
             *self.base,
@@ -87,6 +87,7 @@ _LAYOUTS: dict[Register, _Layout] = {
         serie=_Column(7, "Serie del CDP"),
         numero=_Column(8, "Nro CP o Doc. Nro Inicial (Rango)"),
         numero_final=_Column(9, "Nro Final (Rango)"),
+        tipo_documento=_Column(10, "Tipo Doc Identidad"),
         documento=_Column(11, "Nro Doc Identidad"),
         nombre=_Column(12, "Apellidos Nombres/ Razón Social"),
         # The discounts come negative, so each amount is a plain sum.
@@ -103,6 +104,7 @@ _LAYOUTS: dict[Register, _Layout] = {
         serie=_Column(7, "Serie del CDP"),
         numero=_Column(9, "Nro CP o Doc. Nro Inicial (Rango)"),
         numero_final=_Column(10, "Nro Final (Rango)"),
+        tipo_documento=_Column(11, "Tipo Doc Identidad"),
         documento=_Column(12, "Nro Doc Identidad"),
         nombre=_Column(13, "Apellidos Nombres/ Razón Social"),
         # One pair per destination of the purchase: DG, DGNG and DNG.
@@ -134,28 +136,15 @@ def leer_propuesta(
         period: ``YYYYMM``; every row must carry it.
 
     Raises:
-        SourceChanged: The file is not the expected layout, or a row can't be a
-            ``RegisterEntry``. A partial register is never returned.
+        SourceChanged: The file or one of its rows is not the expected layout. A
+            partial register is never returned.
     """
     lines = _lines(_unzip(contenido))
     layout = _LAYOUTS[register]
     _check_header(lines[0].split("|"), layout)
-    entries: list[RegisterEntry] = []
-    misfit_tipos: list[str] = []
-    for line in lines[1:]:
-        fields = line.split("|")
-        entry = _entry(fields, layout, register, ruc, period)
-        if entry is None:
-            misfit_tipos.append(fields[layout.tipo.index].strip())
-        else:
-            entries.append(entry)
-    if misfit_tipos:
-        tipos = sorted({tipo for tipo in misfit_tipos if _TIPO.fullmatch(tipo)})
-        raise SourceChanged(
-            f"sire: {len(misfit_tipos)} of {len(lines) - 1} rows don't fit "
-            f"RegisterEntry (tipos: {', '.join(tipos)})"
-        )
-    return entries
+    return [
+        _entry(line.split("|"), layout, register, ruc, period) for line in lines[1:]
+    ]
 
 
 def _unzip(contenido: bytes) -> bytes:
@@ -203,13 +192,16 @@ def _check_header(labels: list[str], layout: _Layout) -> None:
 
 def _entry(
     fields: list[str], layout: _Layout, register: Register, ruc: str, period: str
-) -> RegisterEntry | None:
-    """One row, or None when it is well formed but can't be a ``RegisterEntry``."""
+) -> RegisterEntry:
     if len(fields) <= layout.moneda.index:
         raise SourceChanged("sire: a row is too short")
 
     def value(column: _Column) -> str:
         return fields[column.index].strip()
+
+    def text(column: _Column) -> str:
+        # The register writes a dash where there is nothing.
+        return "" if value(column) == "-" else value(column)
 
     if value(layout.ruc) != ruc or value(layout.periodo) != period:
         raise SourceChanged("sire: a row is of another RUC or period")
@@ -221,34 +213,22 @@ def _entry(
     # A "|" inside a name shifts the columns, and this is where it shows.
     if not _CURRENCY.fullmatch(moneda):
         raise SourceChanged("sire: a row has no currency code")
-    documento = _blank_if_dash(value(layout.documento))
-    numero = value(layout.numero)
-    if not _NUMERO.fullmatch(numero):
-        return None
-    numero_final = value(layout.numero_final)
-    if numero_final and not (
-        _NUMERO.fullmatch(numero_final) and int(numero_final) == int(numero)
-    ):
-        return None
-    try:
-        key = DocKey(
-            ruc_emisor=ruc if register == "ventas" else documento,
-            tipo=value(layout.tipo),
-            serie=value(layout.serie),
-            numero=int(numero),
-            modo="emitido" if register == "ventas" else "recibido",
-        )
-    except InvalidKey:
-        return None
+    documento = text(layout.documento)
     return RegisterEntry(
-        key=key,
+        ruc_emisor=ruc if register == "ventas" else documento,
+        tipo=text(layout.tipo),
+        serie=text(layout.serie),
+        numero=text(layout.numero),
+        numero_final=text(layout.numero_final),
+        modo="emitido" if register == "ventas" else "recibido",
         fecha_emision=fecha,
         moneda=moneda,
         base=base,
         igv=igv,
         total=total,
+        tipo_doc_contraparte=text(layout.tipo_documento),
         ruc_contraparte=documento,
-        razon_social_contraparte=_blank_if_dash(value(layout.nombre)),
+        razon_social_contraparte=text(layout.nombre),
     )
 
 
@@ -267,7 +247,3 @@ def _amount(value: str) -> Decimal:
     if not _AMOUNT.fullmatch(value):
         raise SourceChanged("sire: a row has an unreadable amount")
     return Decimal(value)
-
-
-def _blank_if_dash(value: str) -> str:
-    return "" if value == "-" else value

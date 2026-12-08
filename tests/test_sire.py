@@ -34,6 +34,7 @@ SALES_HEADER = {
     7: "Serie del CDP",
     8: "Nro CP o Doc. Nro Inicial (Rango)",
     9: "Nro Final (Rango)",
+    10: "Tipo Doc Identidad",
     11: "Nro Doc Identidad",
     12: "Apellidos Nombres/ Razón Social",
     14: "BI Gravada",
@@ -51,6 +52,7 @@ PURCHASES_HEADER = {
     7: "Serie del CDP",
     9: "Nro CP o Doc. Nro Inicial (Rango)",
     10: "Nro Final (Rango)",
+    11: "Tipo Doc Identidad",
     12: "Nro Doc Identidad",
     13: "Apellidos Nombres/ Razón Social",
     14: "BI Gravado DG",
@@ -171,7 +173,7 @@ async def test_sales_are_listed(fake: FakeSire) -> None:
 
     [entry] = await call(fake)
 
-    assert entry.key.ruc_emisor == RUC
+    assert entry.ruc_emisor == RUC
     assert fake.last_segments() == [
         "token",
         "exportapropuesta",
