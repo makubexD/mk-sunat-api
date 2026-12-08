@@ -22,8 +22,8 @@ they are not used.
 - The export of SUNAT's **proposal** (propuesta) is read, not the register as filed.
 - One call: token, ask for the export, poll its ticket, download the zip, parse the TXT. No retry, nothing stored.
 - `cfg.timeout_seconds` covers all of it.
-- `RegisterEntry` is exactly the one in contract §2. A row that can't be one (another tipo, a range, a supplier
-  without a RUC) fails the whole call with `SourceChanged`: never a partial register. Widening it is proposed in §8.
+- Every row is returned (agreed with the ERP on 2026-12-08, steps 6 and 7). This replaces the `RegisterEntry` and the
+  "doesn't fit" refusal of steps 2 and 3.
 - No new dependency.
 
 ## Step 1: Share the HTTP helpers `[worker:low]`
@@ -239,3 +239,57 @@ counterparty document, currency of the amounts, proposal and not filed register,
 `ValueError`), `docs/plan-sunat.md` (SIRE facts, the live check as an open item, what the owner creates in SOL).
 
 Test: `uv run pytest -q tests/test_package.py && uv run mypy src`
+
+## Step 6: Return every row `[worker]`
+
+Files: `src/mk_sunat/types.py`, `src/mk_sunat/sire_txt.py`, `tests/test_sire_txt.py`, `tests/test_types.py`.
+
+`RegisterEntry` loses `key`. Its fields, in this order: `ruc_emisor: str`, `tipo: str`, `serie: str`, `numero: str`,
+`numero_final: str`, `modo: Literal["recibido", "emitido"]`, `fecha_emision: date`, `moneda: str`, `base: Decimal`,
+`igv: Decimal`, `total: Decimal`, `tipo_doc_contraparte: str`, `ruc_contraparte: str`,
+`razon_social_contraparte: str`. The docstring says that the text fields are as the register gives them, not
+validated, so a row may not make a `DocKey`; `""` means none; `ruc_emisor` in purchases is the supplier's document,
+which may not be a RUC; `tipo_doc_contraparte` is SUNAT's identity document code (such as `6` RUC, `1` DNI).
+
+In `sire_txt.py`:
+
+- `_Layout` gains `tipo_documento`, label `Tipo Doc Identidad`, at index 10 in `ventas` and 11 in `compras`, checked
+  in the header like the others;
+- `tipo`, `serie`, `numero`, `numero_final`, the document type, the document and the name are stripped, and `-`
+  becomes `""`. Nothing else changes them: no upper-casing, no `int()`;
+- `ruc_emisor` is `ruc` in `ventas` and the counterparty document in `compras`; `modo` is `"emitido"` / `"recibido"`;
+- remove the "doesn't fit" path, `_NUMERO`, `_TIPO` and the `DocKey` / `InvalidKey` imports; `_entry` always returns
+  a `RegisterEntry`. Update the `leer_propuesta` docstring;
+- every other refusal stays: zip, encoding, header, short row, own RUC, period, date, amounts, currency.
+
+Tests (new docstrings start with "Plan sire step 6"; in `tests/test_sire_txt.py` add the label to `header()`, a
+`tipo_documento` value (default `"6"`) to `sale()` and `"6"` to `purchase()`):
+
+| Case | Expected |
+| --- | --- |
+| a factura in `ventas` | `ruc_emisor` `20000000001`, `emitido`, `tipo` `"01"`, `serie` `"F001"`, `numero` `"7"`, `numero_final` `""`, `tipo_doc_contraparte` `"6"` |
+| the purchase | `ruc_emisor` `20000000028`, `recibido`, `numero` `"00000012"` |
+| sales boleta with document type `1` and an 8-digit DNI | type `"1"` and the DNI |
+| sales boleta with `-` as document type, document and name | all `""` |
+| range `1` to `5` | one entry, `numero` `"1"`, `numero_final` `"5"` |
+| tipo `14` serie `S001`, tipo `12` serie `001`, and a factura | three entries in file order, tipos and series as written |
+| `numero` `A1` | one entry, `numero` `"A1"` |
+| purchase whose supplier document is a DNI | one entry, `ruc_emisor` is the DNI |
+| header with another label at the document type column | `SourceChanged` |
+
+Replace `test_rows_that_do_not_fit_fail_the_whole_call` and `test_row_that_cannot_be_a_key` with these cases: the
+agreed behaviour is now the opposite. Keep every other test, adjusted only from `entry.key.x` to `entry.x`. In
+`tests/test_types.py`, only the `RegisterEntry` test changes, to the new fields.
+
+Test: `uv run pytest -q tests/test_sire_txt.py tests/test_types.py && uv run mypy src && uv run ruff check . && uv run ruff format --check .`
+
+## Step 7: Contract and documents `[inline: public contract and user-facing text]`
+
+Files: `docs/contract-erp.md`, `README.md`, `src/mk_sunat/sire.py` (docstring only), `tests/test_sire.py`
+(`entry.key.ruc_emisor` becomes `entry.ruc_emisor`), `docs/plan-sunat.md` (the open item about rows that don't fit).
+
+Move the §8 items, all agreed on 2026-12-08, into §2 to §5 and the §7 changelog, keeping that none of it was tried
+against SUNAT, and remove §8. README: the "SIRE registers" section says every row comes back, and drops "some real
+months will fail".
+
+Test: `uv run pytest -q tests/test_sire.py tests/test_package.py && uv run mypy src`
