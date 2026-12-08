@@ -8,16 +8,18 @@ async, built on `httpx` and `pydantic`.
 - It downloads the files of one invoice-type document (`pdf`, `xml`, `cdr`) through Perunio, a paid provider.
   Document types: `01`, `03`, `07` and `08`. Perunio doesn't serve guías (`09`).
 - It looks up a RUC and its anexos in SUNAT's public padrón reducido, over rows that you download and store.
+- It lists a month of the SIRE purchase or sales register through SUNAT's official API. **Not yet tried against
+  SUNAT** (see below).
 
-Not in this version: the exchange rate, the SIRE registers, issuing documents, and the SOL
-portal route. `SunatConfig` accepts `"sol"` and its credentials, but nothing uses them yet.
+Not in this version: the exchange rate, issuing documents, and the SOL portal route. `SunatConfig` accepts
+`"sol"`, but nothing uses that route yet.
 
 ## Install
 
 From a release tag. The package is not on PyPI.
 
 ```bash
-uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.2.1"
+uv add "mk-sunat-api @ git+https://github.com/makubexD/mk-sunat-api.git@v0.3.0"
 ```
 
 ## Example
@@ -152,6 +154,42 @@ About the result:
 - Text from the padrón is untrusted too, and may hold control characters: escape it when you log or show it.
 - Readers skip rows whose RUC isn't 11 digits, and raise `SourceChanged` after more than 100 of them.
 
+## SIRE registers
+
+```python
+from pydantic import SecretStr
+
+from mk_sunat import RegisterEntry, SunatConfig, list_register
+
+
+async def purchases(secrets: dict[str, str]) -> list[RegisterEntry]:
+    config = SunatConfig(
+        sol_ruc=SecretStr(secrets["sol_ruc"]),
+        sol_user=SecretStr(secrets["sol_user"]),
+        sol_password=SecretStr(secrets["sol_password"]),
+        sire_client_id=SecretStr(secrets["sire_client_id"]),
+        sire_client_secret=SecretStr(secrets["sire_client_secret"]),
+        timeout_seconds=120,
+    )
+    return await list_register(config, "compras", "202607")
+```
+
+The client id and secret are generated in SOL for the SIRE. Use a secondary SOL user with only the permissions it
+needs: SUNAT's SIRE API can also file a register, although this library only reads.
+
+- **Not verified against SUNAT.** The requests and the file layout come from third-party copies and notes of SUNAT's
+  manuals (`docs/plan-sunat-sire.md`). An answer or a file that differs raises `SourceChanged` rather than being
+  guessed at.
+- It reads SUNAT's **proposal** for the period, not the register as filed.
+- **Some real months will fail.** A `RegisterEntry` holds a `DocKey`, so a row of another type (such as `12` or
+  `14`), a range of boletas or a supplier without a RUC raises `SourceChanged` for the whole call. A partial register
+  is never returned.
+- `base`, `igv` and `total` are in the currency of the books (soles for almost all), even when `moneda` is `USD`.
+  `base` and `igv` cover taxed operations only, so `total` can be larger than their sum.
+- `ruc_contraparte` is the counterparty's document number: in sales it can be a DNI, or `""`.
+- SUNAT builds the export in the background. The default 20 s timeout may be too short.
+- `httpx` logs each request URL at `INFO`, and SUNAT puts the client id (not the secret) in the token URL.
+
 ## Errors
 
 All of these are subclasses of `SunatError`.
@@ -162,15 +200,16 @@ All of these are subclasses of `SunatError`.
 | `NotDownloadable` | The type is a guía, or Perunio can't give this file. The key may be right. It is an `InvalidKey`, so catch it first |
 | `InvalidRuc` | `lookup_ruc` got a RUC that isn't valid; your source isn't called |
 | `NotFound` | Perunio doesn't find the document, or your source has no such RUC |
-| `AuthFailed` | The API key is missing or refused, or Perunio reports SOL credentials rejected or two-factor login |
+| `AuthFailed` | A credential is missing, malformed or refused (Perunio key, SOL user, SIRE client), or Perunio reports two-factor login |
 | `QuotaExhausted` | No downloads left |
-| `ProviderUnavailable` | Perunio is unreachable, too slow, rate limiting or failing (`retry_after` may give seconds), or your padrón source is too slow |
-| `SourceChanged` | Perunio's answer is neither the file asked for nor a known error, or a padrón zip is damaged, over a size limit or not in the known layout |
+| `ProviderUnavailable` | Perunio or the SIRE is unreachable, too slow, rate limiting or failing (`retry_after` may give seconds), or your padrón source is too slow |
+| `SourceChanged` | An answer from Perunio or the SIRE isn't what is expected, a padrón or SIRE file is damaged, over a size limit or not in the known layout, or a register row can't be a `RegisterEntry` |
 
 `DocKey` raises pydantic's `ValidationError` for a wrong Python type or an unknown `modo`. `fetch_document` raises
 `ValueError` for empty or unknown `kinds`, or when `providers` doesn't include `"perunio"`. `lookup_ruc` raises
 `ValueError` when your source's match is for another RUC or its `descargado_at` has no timezone, and passes your
-source's other errors through.
+source's other errors through. `list_register` raises `ValueError` for another `register` or a `period` that isn't
+`YYYYMM`.
 
 ## Development
 

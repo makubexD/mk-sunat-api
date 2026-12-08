@@ -167,4 +167,27 @@ Changelog:
 
 ## 8. Proposed changes (not agreed yet)
 
-None.
+Proposed with `list_register` (2026-12-08). The code in `v0.3.0` already behaves as items 1 to 8 say. None of it was
+tried against SUNAT.
+
+1. **Config (§5):** `SunatConfig` gains `sire_client_id` and `sire_client_secret` (`SecretStr` or None).
+   `list_register` needs them with `sol_ruc`, `sol_user` and `sol_password`. It is SUNAT's official API, so neither
+   `sol_enabled` nor `providers` affects it.
+2. **Rows that don't fit `RegisterEntry` (§2).** `DocKey` takes only types `01`, `03`, `07`, `08` and `09`, a
+   4-character serie, one number and a valid issuer RUC. A register can also hold other types (`12`, `14`, `50` and
+   more), ranges of boletas and suppliers without a RUC. Today any such row fails the whole call with
+   `SourceChanged`, whose message counts them and names their types: never a partial register, but **a real month with
+   one of these can't be listed**. To decide together: proposed is to replace `key` with plain `tipo`, `serie`,
+   `numero`, `numero_final` and `modo` fields (and `ruc_emisor` as text), so every row is returned.
+3. **`ruc_contraparte`** is the counterparty's document number as the register gives it: in sales a DNI or another
+   document, or `""`. The document type is not returned. Proposed: add it, with the change in item 2.
+4. **Amounts** (`base`, `igv`, `total`) are in the currency of the taxpayer's books (soles for almost all), even when
+   `moneda` is `USD`. `base` and `igv` cover taxed operations only (not exempt, export, ISC outside the base or IVAP),
+   so `total` can be larger than their sum. The exchange rate is not returned.
+5. **Proposal, not filed register:** it lists SUNAT's proposal (propuesta) for the period.
+6. **Timeout (§3):** `cfg.timeout_seconds` covers the whole call, and SUNAT builds the export in the background, which
+   can take minutes. A slow export raises `ProviderUnavailable` (`may_have_billed` False), and a retry asks for a new
+   export. Proposed: the ERP runs this as a job, with its own `SunatConfig` and a longer timeout (such as 120 s).
+7. **Empty period:** SUNAT's "no documents" answer, or a file with no rows, gives `[]`.
+8. **Errors (§4):** `ValueError` for another `register` or a `period` that isn't `YYYYMM`; `AuthFailed` before any
+   request for a missing or malformed credential. `SIRE` calls are free, so `may_have_billed` is always False.

@@ -20,16 +20,18 @@ from mk_sunat.padron import (
     leer_padron_anexo,
     leer_padron_ruc,
 )
+from mk_sunat.sire import list_register
 from mk_sunat.types import (
     DocFile,
     DocKey,
     Establishment,
     Fetched,
     FileKind,
+    RegisterEntry,
     Taxpayer,
 )
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 __all__ = [
     "AuthFailed",
@@ -48,6 +50,7 @@ __all__ = [
     "PadronSource",
     "ProviderUnavailable",
     "QuotaExhausted",
+    "RegisterEntry",
     "SourceChanged",
     "SunatConfig",
     "SunatError",
@@ -56,5 +59,6 @@ __all__ = [
     "fetch_document",
     "leer_padron_anexo",
     "leer_padron_ruc",
+    "list_register",
     "lookup_ruc",
 ]
