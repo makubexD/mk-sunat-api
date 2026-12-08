@@ -18,4 +18,7 @@ class SunatConfig(BaseModel):
     sol_ruc: SecretStr | None = None
     sol_user: SecretStr | None = None
     sol_password: SecretStr | None = None
+    #: The API credentials generated in SOL for the SIRE.
+    sire_client_id: SecretStr | None = None
+    sire_client_secret: SecretStr | None = None
     timeout_seconds: float = Field(default=20, gt=0, allow_inf_nan=False)

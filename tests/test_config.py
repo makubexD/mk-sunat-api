@@ -37,3 +37,16 @@ def test_repr_hides_the_key() -> None:
     config = SunatConfig(perunio_api_key=SecretStr("synthetic-key"))
 
     assert "synthetic-key" not in repr(config)
+
+
+def test_sire_credentials_default_to_none() -> None:
+    """Plan sire step 2: the SIRE credentials are optional."""
+    cfg = SunatConfig()
+    assert cfg.sire_client_id is None
+    assert cfg.sire_client_secret is None
+
+
+def test_sire_secret_is_hidden_from_repr() -> None:
+    """Plan sire step 2: a SIRE secret never shows in the config's repr."""
+    cfg = SunatConfig(sire_client_secret="synthetic-secret")
+    assert "synthetic-secret" not in repr(cfg)

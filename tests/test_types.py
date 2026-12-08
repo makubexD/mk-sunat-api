@@ -1,6 +1,7 @@
 """Step 3: the document types."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from mk_sunat.types import (
     Establishment,
     Fetched,
     FileKind,
+    RegisterEntry,
     Taxpayer,
 )
 
@@ -172,3 +174,26 @@ def test_taxpayer_with_a_bad_field_is_refused(field: str, value: object) -> None
     """Step 3 (ruc): a naive date or unknown source raises ValidationError."""
     with pytest.raises(ValidationError, match=field):
         make_taxpayer(**{field: value})
+
+
+def test_register_entry_is_frozen() -> None:
+    """Plan sire step 2: a RegisterEntry keeps its values and can't be changed."""
+    entry = RegisterEntry(
+        key=DocKey(
+            ruc_emisor="20000000001",
+            tipo="01",
+            serie="F001",
+            numero=1,
+            modo="emitido",
+        ),
+        fecha_emision=date(2026, 7, 1),
+        moneda="PEN",
+        base=Decimal(100),
+        igv=Decimal(18),
+        total=Decimal(118),
+        ruc_contraparte="20000000028",
+        razon_social_contraparte="Cliente Ejemplo",
+    )
+    assert entry.total == Decimal(118)
+    with pytest.raises(ValidationError):
+        entry.total = Decimal(0)

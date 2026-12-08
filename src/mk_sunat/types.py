@@ -1,6 +1,8 @@
 """Typed inputs and results of the library."""
 
 import re
+from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, Self
 
@@ -118,3 +120,22 @@ class Taxpayer(_Frozen):
     establishments: tuple[Establishment, ...]
     source: Literal["padron"]
     fetched_at: AwareDatetime
+
+
+class RegisterEntry(_Frozen):
+    """One row of the SIRE purchase or sales register.
+
+    ``base``, ``igv`` and ``total`` are in the currency the taxpayer keeps its books in
+    (soles for almost all), even when ``moneda`` is another. ``ruc_contraparte`` is the
+    counterparty's document number as the register gives it, which in sales may be a DNI
+    or another document, and ``""`` when there is none.
+    """
+
+    key: DocKey
+    fecha_emision: date
+    moneda: str
+    base: Decimal
+    igv: Decimal
+    total: Decimal
+    ruc_contraparte: str
+    razon_social_contraparte: str
