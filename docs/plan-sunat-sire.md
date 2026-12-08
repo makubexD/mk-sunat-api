@@ -173,7 +173,7 @@ and non-empty, `sol_ruc` must pass `is_valid_ruc`, and the client id must match 
 2. Base `https://api-sire.sunat.gob.pe/v1/contribuyente/migeigv/libros`, header from `BearerAuth(token)`. GET
    `compras`: `/rce/propuesta/web/propuesta/{period}/exportacioncomprobantepropuesta` with `codTipoArchivo=0`,
    `codOrigenEnvio=2`. `ventas`: `/rvie/propuesta/web/propuesta/{period}/exportapropuesta` with `codTipoArchivo=0`.
-   Answer: `numTicket` matching `[0-9A-Za-z-]{1,40}`. A 422 whose `errors[].cod` holds `1070`, `1518` or `1124`
+   Answer: `numTicket` matching `[0-9A-Za-z-]{1,40}`. A 422 whose `errors[].cod` are all among `1070`, `1518` and `1124`
    returns `[]`.
 3. GET `/rvierce/gestionprocesosmasivos/web/masivo/consultaestadotickets` with `perIni`, `perFin` (both `period`),
    `page=1`, `perPage=20`, `numTicket`, `codLibro` (`080000` compras, `140000` ventas), `codOrigenEnvio=2`. Answer:
