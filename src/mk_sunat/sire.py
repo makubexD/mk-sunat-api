@@ -8,6 +8,7 @@ returns its errors instead of raising them, and no library exception is chained.
 
 import asyncio
 import re
+import traceback
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -19,6 +20,7 @@ from pydantic import (
     Field,
     SecretStr,
     ValidationError,
+    field_validator,
 )
 
 from mk_sunat._http import BearerAuth, header_count, is_compressed, read_capped
@@ -46,6 +48,7 @@ _NOTHING_TO_EXPORT = frozenset({"1070", "1124", "1518"})
 _PERIOD = re.compile(r"20[0-9]{2}(0[1-9]|1[0-2])")
 # It becomes part of the token URL's path.
 _CLIENT_ID = re.compile(r"[A-Za-z0-9-]{1,100}")
+_ACCESS_TOKEN = re.compile(r"[!-~]{1,8192}")
 _TICKET = re.compile(r"[0-9A-Za-z-]{1,40}")
 _ERROR_CODE = re.compile(r"[0-9]{1,6}")
 
@@ -91,7 +94,15 @@ class _Answer(BaseModel):
 
 
 class _Token(_Answer):
-    access_token: SecretStr = Field(min_length=1)
+    access_token: SecretStr
+
+    @field_validator("access_token")
+    @classmethod
+    def _header_safe(cls, token: SecretStr) -> SecretStr:
+        # It goes into a header: printable ASCII of a sane size only.
+        if not _ACCESS_TOKEN.fullmatch(token.get_secret_value()):
+            raise ValueError("unusable access token")
+        return token
 
 
 class _Export(_Answer):
@@ -119,6 +130,12 @@ class _Ticket(_Answer):
         default=None, validation_alias="codProceso", max_length=_MAX_ECHOED_LENGTH
     )
     files: list[_File] | None = Field(default=None, validation_alias="archivoReporte")
+
+    @field_validator("state")
+    @classmethod
+    def _two_digits(cls, state: str) -> str:
+        # A state sent as a number loses its leading zero.
+        return state.zfill(2)
 
 
 class _Tickets(_Answer):
@@ -151,7 +168,8 @@ async def list_register(
             ``sire_client_secret``. Its ``timeout_seconds`` bounds the whole call.
         register: ``"compras"`` or ``"ventas"``.
         period: The tax period, ``YYYYMM``.
-        client: Used and left open. Without it, one is created and closed here.
+        client: Used and left open. Without it, one is created and closed here. It
+            carries the credentials, so it must verify TLS and not log request bodies.
 
     Raises:
         ValueError: ``register`` or ``period`` is not valid.
@@ -212,20 +230,21 @@ async def _list(
     period: str,
 ) -> list[RegisterEntry]:
     timed_out = False
-    content: bytes | None = None
+    entries: list[RegisterEntry] = []
     try:
         async with asyncio.timeout(cfg.timeout_seconds):
             content = await _export(client, credentials, _BOOKS[register], period)
+            if content is not None:
+                # A thread can't be cancelled: past the deadline its result is dropped.
+                entries = await asyncio.to_thread(
+                    leer_propuesta, content, register, credentials.ruc, period
+                )
     except TimeoutError:
         timed_out = True
     if timed_out:
         # Raised outside the except: the chained cancellation's frames hold the request.
         raise ProviderUnavailable("SIRE did not finish the export in time")
-    if content is None:
-        return []
-    return await asyncio.to_thread(
-        leer_propuesta, content, register, credentials.ruc, period
-    )
+    return entries
 
 
 async def _export(
@@ -379,6 +398,11 @@ async def _send(
         failure = failure or ProviderUnavailable(
             f"SIRE request failed: {type(error).__name__}"
         )
+    except BaseException as error:
+        # A cancellation or a closed client passes through, but httpx's finished
+        # frames hold the request and its credentials.
+        traceback.clear_frames(error.__traceback__)
+        raise
     if failure is not None or reply is None:
         return failure or ProviderUnavailable("SIRE gave no answer")
     return reply
@@ -398,12 +422,6 @@ def _status_error(response: httpx.Response) -> SunatError | None:
     if is_compressed(response):
         return SourceChanged("SIRE compressed its answer")
     return None
-
-
-def _check_ok(reply: _Reply) -> None:
-    if reply.status != httpx.codes.OK:
-        codes = " ".join(sorted(_error_codes(reply.body)))
-        raise SourceChanged(f"SIRE answered HTTP {reply.status} {codes}".rstrip())
 
 
 def _read[Model: _Answer](model: type[Model], reply: _Reply) -> Model | SunatError:

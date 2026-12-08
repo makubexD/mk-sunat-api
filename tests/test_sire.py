@@ -1,5 +1,6 @@
 """Plan sire step 4: list_register over a faked SIRE. All data is synthetic."""
 
+import asyncio
 import io
 import traceback
 import zipfile
@@ -349,7 +350,7 @@ async def test_unavailable(fake: FakeSire, handler: Handler) -> None:
         "not JSON",
         "odd ticket",
         "empty token",
-        "no records",
+        "no registros key",
         "compressed",
         "download 404",
     ],
@@ -410,18 +411,88 @@ async def test_traceback_holds_no_secret(fake: FakeSire, failure: str) -> None:
     else:
         fake.states = [ticket("01")]
 
-    with pytest.raises(SunatError) as caught:
-        await list_register(
-            cfg,
-            "ventas",
-            PERIOD,
-            client=httpx.AsyncClient(transport=httpx.MockTransport(fake)),
-        )
+    transport = httpx.MockTransport(fake)
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(SunatError) as caught:
+            await list_register(cfg, "ventas", PERIOD, client=client)
 
+    assert_no_secret(caught.value)
+
+
+def assert_no_secret(error: BaseException) -> None:
+    """The traceback, its chain and its locals hold no credential or token."""
     report = "".join(
-        traceback.TracebackException.from_exception(
-            caught.value, capture_locals=True
-        ).format()
-    ) + repr(caught.value)
+        traceback.TracebackException.from_exception(error, capture_locals=True).format()
+    ) + repr(error)
     for secret in ("synthetic-secret", "synthetic-password", TOKEN):
         assert secret not in report
+
+
+async def test_closed_client_leaves_no_secret() -> None:
+    """Plan sire step 4: an error that isn't httpx's carries no credential."""
+    client = httpx.AsyncClient()
+    await client.aclose()
+
+    with pytest.raises(RuntimeError) as caught:
+        await list_register(SunatConfig(**CREDENTIALS), "ventas", PERIOD, client=client)
+
+    assert_no_secret(caught.value)
+
+
+async def test_caller_deadline_leaves_no_secret() -> None:
+    """Plan sire step 4: the caller's own deadline carries no credential."""
+
+    async def hang(_: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(10)
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(hang)) as client:
+        with pytest.raises(TimeoutError) as caught:
+            async with asyncio.timeout(0.05):
+                await list_register(
+                    SunatConfig(**CREDENTIALS), "ventas", PERIOD, client=client
+                )
+
+    assert_no_secret(caught.value)
+
+
+async def test_own_client_is_closed(
+    fake: FakeSire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plan sire step 4: without a client, one is made with the timeout and closed."""
+    created: list[httpx.AsyncClient] = []
+    real_client = httpx.AsyncClient
+
+    def make(*, timeout: float) -> httpx.AsyncClient:
+        transport = httpx.MockTransport(fake)
+        created.append(real_client(transport=transport, timeout=timeout))
+        return created[-1]
+
+    monkeypatch.setattr(sire.httpx, "AsyncClient", make)
+
+    await list_register(SunatConfig(**CREDENTIALS), "ventas", PERIOD)
+
+    [client] = created
+    assert client.is_closed
+    assert client.timeout == httpx.Timeout(SunatConfig(**CREDENTIALS).timeout_seconds)
+
+
+async def test_waits_for_its_own_ticket(fake: FakeSire) -> None:
+    """Plan sire step 4: another ticket's record is skipped; a numeric state is read."""
+    other = ticket("06")
+    other["registros"][0]["numTicket"] = "999"
+    numeric = ticket("06")
+    numeric["registros"][0]["codEstadoProceso"] = 6
+    fake.states = [other, numeric]
+
+    assert len(await call(fake)) == 1
+
+
+async def test_token_unfit_for_a_header(fake: FakeSire) -> None:
+    """Plan sire step 4: a token with a line break is never sent."""
+    fake.token = lambda _: httpx.Response(200, json={"access_token": "a\r\nb"})
+
+    with pytest.raises(SourceChanged):
+        await call(fake)
+
+    assert len(fake.requests) == 1

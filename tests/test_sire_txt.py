@@ -351,3 +351,14 @@ def test_message_holds_no_row_data() -> None:
 
     assert "Ejemplo" not in str(caught.value)
     assert caught.value.__cause__ is None
+
+
+@pytest.mark.parametrize("limit", ["_MAX_LINES", "_MAX_LINE_CHARS"])
+def test_too_many_or_too_long_lines(
+    monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    """Plan sire step 3: the line count and the line length are capped."""
+    monkeypatch.setattr(sire_txt, limit, 1)
+
+    with pytest.raises(SourceChanged, match="size limit"):
+        read("ventas", sale(), sale())

@@ -133,7 +133,11 @@ class RegisterEntry(_Frozen):
     ``1`` DNI), and ``ruc_contraparte`` that document's number, whatever its type.
 
     ``base``, ``igv`` and ``total`` are in the currency the taxpayer keeps its books in
-    (soles for almost all), even when ``moneda`` is another.
+    (soles for almost all), even when ``moneda`` is another. ``base`` and ``igv`` cover
+    taxed operations only, so ``total`` can be larger than their sum.
+
+    The text is untrusted: escape it for HTML, CSV (a name may start with ``=``) and
+    logs, and check a document number before treating it as a RUC.
     """
 
     ruc_emisor: str

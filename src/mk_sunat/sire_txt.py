@@ -19,6 +19,10 @@ from mk_sunat.types import RegisterEntry
 Register = Literal["compras", "ventas"]
 
 _MAX_TXT_BYTES = 50_000_000
+# Bound the memory that splitting takes: a small zip can hold millions of separators.
+_MAX_LINES = 500_000
+_MAX_LINE_CHARS = 10_000
+_TOO_LARGE = "sire: the file is over the size limit"
 _COMPRESSIONS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 _ENCRYPTED_FLAG = 1
 # What zipfile and zlib raise on a damaged or truncated archive.
@@ -157,18 +161,23 @@ def _unzip(contenido: bytes) -> bytes:
                 and members[0].filename.lower().endswith(".txt")
                 and members[0].compress_type in _COMPRESSIONS
                 and not members[0].flag_bits & _ENCRYPTED_FLAG
-                and members[0].file_size <= _MAX_TXT_BYTES
             ):
+                if members[0].file_size > _MAX_TXT_BYTES:
+                    raise SourceChanged(_TOO_LARGE)
                 with archive.open(members[0]) as text:
                     data = text.read(_MAX_TXT_BYTES + 1)
     except _ZIP_ERRORS:
         data = None
-    if data is None or len(data) > _MAX_TXT_BYTES:
+    if data is None:
         raise SourceChanged("sire: the download is not the expected zip")
+    if len(data) > _MAX_TXT_BYTES:
+        raise SourceChanged(_TOO_LARGE)
     return data
 
 
 def _lines(data: bytes) -> list[str]:
+    if data.count(b"\n") > _MAX_LINES:
+        raise SourceChanged(_TOO_LARGE)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -178,6 +187,8 @@ def _lines(data: bytes) -> list[str]:
     lines = [line for line in lines if line.strip()]
     if not lines:
         raise SourceChanged("sire: the file is empty")
+    if any(len(line) > _MAX_LINE_CHARS for line in lines):
+        raise SourceChanged(_TOO_LARGE)
     return lines
 
 

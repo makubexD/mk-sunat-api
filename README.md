@@ -188,6 +188,10 @@ needs: SUNAT's SIRE API can also file a register, although this library only rea
   `base` and `igv` cover taxed operations only, so `total` can be larger than their sum.
 - `ruc_contraparte` is the counterparty's document number and `tipo_doc_contraparte` its type (such as `6` RUC or `1`
   DNI). In sales it can be a DNI, or `""`.
+- A period with no documents gives `[]`.
+- The text fields are untrusted: escape them for HTML, CSV (a name may start with `=`) and logs, and check a
+  document number before treating it as a RUC.
+- A download over 10 MiB zipped, 50 MB unzipped, 500,000 lines or 10,000 characters in a line raises `SourceChanged`.
 - SUNAT builds the export in the background. The default 20 s timeout may be too short.
 - `httpx` logs each request URL at `INFO`, and SUNAT puts the client id (not the secret) in the token URL.
 
