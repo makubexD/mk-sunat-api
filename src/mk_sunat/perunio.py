@@ -2,13 +2,14 @@
 
 import hashlib
 import re
-from collections.abc import AsyncIterable, Callable, Generator
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from mk_sunat._http import BearerAuth, header_count, is_compressed, read_capped
 from mk_sunat.errors import (
     AuthFailed,
     InvalidKey,
@@ -37,7 +38,6 @@ _DISPOSITION_NAME = re.compile(
     r'(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;]*))', re.IGNORECASE
 )
 _SAFE_NAME = re.compile(r"(?!\.)[A-Za-z0-9._-]{1,120}")
-_HEADER_COUNT = re.compile(r"[0-9]{1,12}")
 MAX_ERROR_BYTES = 64 * 1024
 _ERROR_CODE = re.compile(r"[A-Z_]{1,60}")
 # Statuses and codes that mean one thing. Anything else is handled in _error_for.
@@ -51,19 +51,6 @@ _ERRORS_BY_CODE: dict[tuple[int, str], type[SunatError]] = {
 }
 # Errors raised before the request leaves, so nothing can have been charged.
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
-
-
-class _BearerAuth(httpx.Auth):
-    """Sets the key on the request. As the request's auth, it replaces the client's own."""
-
-    def __init__(self, api_key: SecretStr) -> None:
-        self._api_key = api_key
-
-    def auth_flow(
-        self, request: httpx.Request
-    ) -> Generator[httpx.Request, httpx.Response]:
-        request.headers["Authorization"] = f"Bearer {self._api_key.get_secret_value()}"
-        yield request
 
 
 @dataclass(frozen=True)
@@ -139,7 +126,7 @@ async def download_file(
         raise SourceChanged(
             f"Perunio's answer is not a {kind.value} file", may_have_billed=True
         )
-    return files[-1], _header_count(answer.credits_header)
+    return files[-1], header_count(answer.credits_header)
 
 
 async def _exchange(
@@ -157,20 +144,20 @@ async def _exchange(
             "GET",
             url,
             headers={"Accept-Encoding": "identity"},
-            auth=_BearerAuth(api_key),
+            auth=BearerAuth(api_key),
             follow_redirects=False,
         ) as response:
             status = response.status_code
             if status != httpx.codes.OK:
                 failure = await _error_for(response)
-            elif _is_compressed(response):
+            elif is_compressed(response):
                 failure = SourceChanged(
                     "Perunio compressed its answer", may_have_billed=True
                 )
             # The stream itself: httpx's own iterators close the response before returning,
             # and a failing close would lose a file already read. It isn't compressed here.
             elif (
-                content := await _read_capped(
+                content := await read_capped(
                     cast(httpx.AsyncByteStream, response.stream), MAX_FILE_BYTES
                 )
             ) is None:
@@ -196,15 +183,6 @@ async def _exchange(
     return failure if failure is not None else answer
 
 
-def _is_compressed(response: httpx.Response) -> bool:
-    encoding: str = response.headers.get("Content-Encoding", "identity")
-    return encoding.lower() != "identity"
-
-
-def _header_count(value: str) -> int | None:
-    return int(value) if _HEADER_COUNT.fullmatch(value) else None
-
-
 async def _error_for(response: httpx.Response) -> SunatError:
     status = response.status_code
     code = await _read_error_code(response)
@@ -212,7 +190,7 @@ async def _error_for(response: httpx.Response) -> SunatError:
     if code is not None:
         message = f"{message} {code}"
     if status == httpx.codes.TOO_MANY_REQUESTS or response.is_server_error:
-        retry_after = _header_count(response.headers.get("Retry-After", ""))
+        retry_after = header_count(response.headers.get("Retry-After", ""))
         # A server error, such as a gateway's, can come after the download was charged.
         return ProviderUnavailable(
             message, may_have_billed=response.is_server_error, retry_after=retry_after
@@ -226,10 +204,10 @@ async def _error_for(response: httpx.Response) -> SunatError:
 
 async def _read_error_code(response: httpx.Response) -> str | None:
     """Return the error body's code, or None when it is unreadable or not a plain code."""
-    if _is_compressed(response):
+    if is_compressed(response):
         return None
     try:
-        body = await _read_capped(response.aiter_bytes(), MAX_ERROR_BYTES)
+        body = await read_capped(response.aiter_bytes(), MAX_ERROR_BYTES)
     except httpx.HTTPError:
         return None
     if body is None:
@@ -239,16 +217,6 @@ async def _read_error_code(response: httpx.Response) -> str | None:
     except ValidationError:
         return None
     return code if _ERROR_CODE.fullmatch(code) else None
-
-
-async def _read_capped(chunks: AsyncIterable[bytes], limit: int) -> bytes | None:
-    """Return the body, or None when it is larger than the limit."""
-    body = bytearray()
-    async for chunk in chunks:
-        body += chunk
-        if len(body) > limit:
-            return None
-    return bytes(body)
 
 
 def _name_from(disposition: str) -> str | None:
