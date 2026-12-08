@@ -159,7 +159,8 @@ commit nothing from it.
 - That the export works for an open and for an already filed period, how long it takes, and its ticket states.
 - The header labels and column order of both files, their UTF-8 encoding and one file per ticket.
 - That the amounts, credit notes and a USD row match what SOL shows.
-- How many rows don't fit `RegisterEntry` (contract §8, item 2).
+- What the rows that can't make a `DocKey` hold (other types, ranges, suppliers without a RUC), and the identity
+  document codes.
 - What an empty period answers.
 
 ## Open questions

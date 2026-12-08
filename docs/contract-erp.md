@@ -39,7 +39,7 @@ All `pydantic` models are frozen. Amounts are `Decimal`, dates `datetime.date`, 
 | `LocalAnexo` | in this order: `ruc`, `ubigeo`, `tipo_via`, `nombre_via`, `codigo_zona`, `tipo_zona`, `numero`, `kilometro`, `interior`, `lote`, `departamento`, `manzana`. A frozen dataclass; every field is `str`, and an empty value is `""` |
 | `PadronMatch` | `contribuyente` (`Contribuyente`), `locales` (`tuple[LocalAnexo, ...]`), `descargado_at` (`datetime`, timezone-aware). A frozen dataclass |
 | `ExchangeRate` | `date` (the date asked), `published_for` (the date the rate belongs to; earlier when the asked date has none), `compra`, `venta`, `source` |
-| `RegisterEntry` | `key` (`DocKey`), `fecha_emision`, `moneda`, `base`, `igv`, `total`, `ruc_contraparte`, `razon_social_contraparte` |
+| `RegisterEntry` | in this order: `ruc_emisor`, `tipo`, `serie`, `numero`, `numero_final`, `modo` (`"recibido"` in purchases, `"emitido"` in sales), `fecha_emision`, `moneda`, `base`, `igv`, `total`, `tipo_doc_contraparte`, `ruc_contraparte`, `razon_social_contraparte`. Apart from `modo`, the date and the amounts, each is `str`: the register's text, stripped and not validated, with `""` for none. So a row may not make a `DocKey` (types such as `12`, `14` or `50`, ranges, suppliers without a RUC). `numero` and `numero_final` keep leading zeros; `numero_final` ends a range. `ruc_emisor` in purchases is the supplier's document, which may not be a RUC. `tipo_doc_contraparte` is SUNAT's identity document code (such as `6` RUC, `1` DNI) and `ruc_contraparte` is that document's number, whatever its type. `base`, `igv` and `total` are in the currency of the taxpayer's books (soles for almost all), even when `moneda` is `USD`; `base` and `igv` cover taxed operations only (not exempt, export, ISC outside the base or IVAP), so `total` can be larger than their sum. The exchange rate is not returned |
 
 ## 3. Functions
 
@@ -86,7 +86,14 @@ Behavior the ERP relies on:
   raise `SourceChanged`.
 - `exchange_rate` returns SUNAT's published rate (the one used for tax purposes). For a day with no publication
   (weekend, holiday) it returns the latest earlier one and says so in `published_for`.
-- `list_register` lists only; it never returns files (SIRE cannot).
+- `list_register` lists only; it never returns files (SIRE cannot). None of what this file says about it was tried
+  against SUNAT.
+- `list_register` reads SUNAT's proposal (propuesta) for the period, not the register as filed. It returns every row,
+  or fails: never a partial register. SUNAT's "no documents" answer, or a file with no rows, gives `[]`.
+- `list_register` is SUNAT's official API, so neither `sol_enabled` nor `providers` affects it.
+- SUNAT builds the register export in the background, which can take minutes. `cfg.timeout_seconds` covers the whole
+  `list_register` call; a slow export raises `ProviderUnavailable`, and a retry asks for a new export. The ERP runs it
+  as a job, with its own `SunatConfig` and a longer timeout (such as 120 s).
 - Every async call has a total timeout from `cfg.timeout_seconds` (default 20).
 
 ## 4. Errors
@@ -104,15 +111,16 @@ has two fields:
 | `InvalidKey` / `InvalidRuc` | Bad input. Caught before any network call, except that `InvalidKey` is also raised after a request, when Perunio answers 400 `SOLICITUD_INVALIDA`. `lookup_ruc` raises `InvalidRuc` before calling the source | Ask the person to correct it |
 | `NotDownloadable` (an `InvalidKey`) | The key may be right, but the file can't be downloaded: Perunio answers 400 `NO_DESCARGABLE`, or the tipo is `"09"` (no request is made) | Don't ask the person to correct it; say the file can't be downloaded. Check for it before `InvalidKey` |
 | `NotFound` | The source says the document or RUC does not exist; for `lookup_ruc`, the source returns None | Tell the person, no retry |
-| `ProviderUnavailable` | Every enabled provider failed or timed out, or `lookup_ruc`'s source is too slow; `retry_after` seconds or None | Retry as a job only when `may_have_billed` is False. When it is True (any 5xx, a timeout after connecting, an unusable file), don't retry automatically, or the same download may be paid twice |
+| `ProviderUnavailable` | Every enabled provider failed or timed out, or `lookup_ruc`'s source is too slow, or SIRE could not answer or finish the export in time; `retry_after` seconds or None | Retry as a job only when `may_have_billed` is False. When it is True (any 5xx, a timeout after connecting, an unusable file), don't retry automatically, or the same download may be paid twice |
 | `QuotaExhausted` | Perunio has no credits and no other provider is enabled | Tell the admin |
-| `AuthFailed` | A credential was rejected (Perunio key, SOL user). Also a missing or malformed API key (no request is made), SOL two-factor login, and any 403 other than an exhausted quota | Tell the admin, stop retrying |
-| `SourceChanged` | Any answer that is neither the file asked for nor a known error, from Perunio too, not only a moved SOL endpoint. Also a padrón file that doesn't match the measured layout or the size limits, from the two readers | Tell the admin, stop retrying |
+| `AuthFailed` | A credential was rejected (Perunio key, SOL user). Also a missing or malformed API key (no request is made), SOL two-factor login, and any 403 other than an exhausted quota. For `list_register`, also a missing or malformed credential (no request is made) or one SUNAT refuses | Tell the admin, stop retrying |
+| `SourceChanged` | Any answer that is neither the file asked for nor a known error, from Perunio too, not only a moved SOL endpoint. Also a padrón file that doesn't match the measured layout or the size limits, from the two readers; and a SIRE answer, file or row that isn't the expected layout | Tell the admin, stop retrying |
 
 Outside `SunatError`: `DocKey` raises pydantic's `ValidationError` for a wrong Python type or `modo`;
 `fetch_document` raises `ValueError` for empty or unknown `kinds`, or `providers` without `"perunio"`; `lookup_ruc`
 raises `ValueError` for a match with another RUC or a naive `descargado_at`, and other errors of its source pass
-through.
+through. `list_register` raises `ValueError` for another `register` or a `period` that isn't `YYYYMM`; SIRE calls are
+free, so its errors always have `may_have_billed` False.
 
 Any exception that ends `fetch_document` after downloading started, `CancelledError` included, keeps its type and has
 `paid_files` (empty when nothing was downloaded). For one that isn't a `SunatError`, read it with
@@ -121,7 +129,8 @@ Any exception that ends `fetch_document` after downloading started, `CancelledEr
 ## 5. Config
 
 `SunatConfig` (frozen): `providers`, `sol_enabled` (default False), `perunio_api_key`, `sol_ruc`, `sol_user`,
-`sol_password` (all `SecretStr` or None), `timeout_seconds`. The ERP builds it from its secret store; this library
+`sol_password`, `sire_client_id`, `sire_client_secret` (all `SecretStr` or None), `timeout_seconds`. `list_register`
+needs the two `sire_` values with `sol_ruc`, `sol_user` and `sol_password`. The ERP builds it from its secret store; this library
 never reads one.
 
 ## 6. What the ERP builds on its side (for reference, not this repo's work)
@@ -164,30 +173,8 @@ Changelog:
   `exchange_rate`, `list_register` and the SOL provider are still not in it.
 - `v0.2.1`: any exception that ends `fetch_document` after downloading started carries `paid_files`, cancellation
   included (§3, §4). Accepted on 2026-12-07.
-
-## 8. Proposed changes (not agreed yet)
-
-Proposed with `list_register` (2026-12-08). The code in `v0.3.0` already behaves as items 1 to 8 say. None of it was
-tried against SUNAT.
-
-1. **Config (§5):** `SunatConfig` gains `sire_client_id` and `sire_client_secret` (`SecretStr` or None).
-   `list_register` needs them with `sol_ruc`, `sol_user` and `sol_password`. It is SUNAT's official API, so neither
-   `sol_enabled` nor `providers` affects it.
-2. **Rows that don't fit `RegisterEntry` (§2).** `DocKey` takes only types `01`, `03`, `07`, `08` and `09`, a
-   4-character serie, one number and a valid issuer RUC. A register can also hold other types (`12`, `14`, `50` and
-   more), ranges of boletas and suppliers without a RUC. Today any such row fails the whole call with
-   `SourceChanged`, whose message counts them and names their types: never a partial register, but **a real month with
-   one of these can't be listed**. To decide together: proposed is to replace `key` with plain `tipo`, `serie`,
-   `numero`, `numero_final` and `modo` fields (and `ruc_emisor` as text), so every row is returned.
-3. **`ruc_contraparte`** is the counterparty's document number as the register gives it: in sales a DNI or another
-   document, or `""`. The document type is not returned. Proposed: add it, with the change in item 2.
-4. **Amounts** (`base`, `igv`, `total`) are in the currency of the taxpayer's books (soles for almost all), even when
-   `moneda` is `USD`. `base` and `igv` cover taxed operations only (not exempt, export, ISC outside the base or IVAP),
-   so `total` can be larger than their sum. The exchange rate is not returned.
-5. **Proposal, not filed register:** it lists SUNAT's proposal (propuesta) for the period.
-6. **Timeout (§3):** `cfg.timeout_seconds` covers the whole call, and SUNAT builds the export in the background, which
-   can take minutes. A slow export raises `ProviderUnavailable` (`may_have_billed` False), and a retry asks for a new
-   export. Proposed: the ERP runs this as a job, with its own `SunatConfig` and a longer timeout (such as 120 s).
-7. **Empty period:** SUNAT's "no documents" answer, or a file with no rows, gives `[]`.
-8. **Errors (§4):** `ValueError` for another `register` or a `period` that isn't `YYYYMM`; `AuthFailed` before any
-   request for a missing or malformed credential. `SIRE` calls are free, so `may_have_billed` is always False.
+- `v0.3.0` (2026-12-08): `list_register`, through SUNAT's SIRE API, not tried against SUNAT. `RegisterEntry` replaces
+  the 2026-11-30 shape: plain `ruc_emisor`, `tipo`, `serie`, `numero`, `numero_final` and `modo` instead of `key`, so
+  every row is returned, and a new `tipo_doc_contraparte`. New config fields `sire_client_id` and
+  `sire_client_secret`. The former §8 items 1 to 8, accepted on 2026-12-08, are now in §2 to §5. `exchange_rate` and
+  the SOL provider are still not in it.

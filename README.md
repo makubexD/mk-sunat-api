@@ -181,12 +181,13 @@ needs: SUNAT's SIRE API can also file a register, although this library only rea
   manuals (`docs/plan-sunat-sire.md`). An answer or a file that differs raises `SourceChanged` rather than being
   guessed at.
 - It reads SUNAT's **proposal** for the period, not the register as filed.
-- **Some real months will fail.** A `RegisterEntry` holds a `DocKey`, so a row of another type (such as `12` or
-  `14`), a range of boletas or a supplier without a RUC raises `SourceChanged` for the whole call. A partial register
-  is never returned.
+- Every row is returned, or the call fails: never a partial register. `ruc_emisor`, `tipo`, `serie`, `numero` and
+  `numero_final` are the register's text, not validated, so a row may not make a `DocKey` (another type such as `12`
+  or `14`, a range of boletas, a supplier without a RUC).
 - `base`, `igv` and `total` are in the currency of the books (soles for almost all), even when `moneda` is `USD`.
   `base` and `igv` cover taxed operations only, so `total` can be larger than their sum.
-- `ruc_contraparte` is the counterparty's document number: in sales it can be a DNI, or `""`.
+- `ruc_contraparte` is the counterparty's document number and `tipo_doc_contraparte` its type (such as `6` RUC or `1`
+  DNI). In sales it can be a DNI, or `""`.
 - SUNAT builds the export in the background. The default 20 s timeout may be too short.
 - `httpx` logs each request URL at `INFO`, and SUNAT puts the client id (not the secret) in the token URL.
 
@@ -203,7 +204,7 @@ All of these are subclasses of `SunatError`.
 | `AuthFailed` | A credential is missing, malformed or refused (Perunio key, SOL user, SIRE client), or Perunio reports two-factor login |
 | `QuotaExhausted` | No downloads left |
 | `ProviderUnavailable` | Perunio or the SIRE is unreachable, too slow, rate limiting or failing (`retry_after` may give seconds), or your padrón source is too slow |
-| `SourceChanged` | An answer from Perunio or the SIRE isn't what is expected, a padrón or SIRE file is damaged, over a size limit or not in the known layout, or a register row can't be a `RegisterEntry` |
+| `SourceChanged` | An answer from Perunio or the SIRE isn't what is expected, a padrón or SIRE file is damaged, over a size limit or not in the known layout |
 
 `DocKey` raises pydantic's `ValidationError` for a wrong Python type or an unknown `modo`. `fetch_document` raises
 `ValueError` for empty or unknown `kinds`, or when `providers` doesn't include `"perunio"`. `lookup_ruc` raises

@@ -158,8 +158,8 @@ async def list_register(
         AuthFailed: A credential is missing, malformed or refused.
         ProviderUnavailable: SUNAT could not be reached, could not answer, or the
             export was not ready in time.
-        SourceChanged: An answer or the file is not what is expected, or a row can't
-            be a ``RegisterEntry``.
+        SourceChanged: An answer, the file or one of its rows is not what is
+            expected.
     """
     if register not in _BOOKS:
         raise ValueError("register must be 'compras' or 'ventas'")
