@@ -188,3 +188,6 @@ Proposed after the review of `list_register` (2026-12-08). The code in `v0.3.0` 
 2. **Untrusted text (§2):** the text fields of `RegisterEntry` come from outside and are not filtered, control
    characters included. The ERP escapes them for HTML, CSV (a name may start with `=`) and logs, and checks a document
    number before treating it as a RUC.
+3. **`exchange_rate` (§3):** it reads SUNAT's public file, which holds one date. It returns a rate only when that date
+   is the day asked for, so `published_for` equals `date`; any other day, past or future, raises `NotFound`. It does
+   not return the latest earlier rate. `source` is the file's URL.

@@ -1,5 +1,6 @@
 """Typed inputs and results of the library."""
 
+import datetime
 import re
 from datetime import date
 from decimal import Decimal
@@ -154,3 +155,16 @@ class RegisterEntry(_Frozen):
     tipo_doc_contraparte: str
     ruc_contraparte: str
     razon_social_contraparte: str
+
+
+class ExchangeRate(BaseModel):
+    """SUNAT's rate for US dollars in soles, exactly as published."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: The date asked for, and the date the rate is listed under.
+    date: datetime.date
+    published_for: datetime.date
+    compra: Decimal = Field(gt=0)
+    venta: Decimal = Field(gt=0)
+    source: str

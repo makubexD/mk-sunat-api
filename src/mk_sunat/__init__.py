@@ -12,6 +12,7 @@ from mk_sunat.errors import (
     SourceChanged,
     SunatError,
 )
+from mk_sunat.exchange import exchange_rate
 from mk_sunat.fetch import fetch_document
 from mk_sunat.lookup import PadronMatch, PadronSource, lookup_ruc
 from mk_sunat.padron import (
@@ -25,13 +26,14 @@ from mk_sunat.types import (
     DocFile,
     DocKey,
     Establishment,
+    ExchangeRate,
     Fetched,
     FileKind,
     RegisterEntry,
     Taxpayer,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "AuthFailed",
@@ -39,6 +41,7 @@ __all__ = [
     "DocFile",
     "DocKey",
     "Establishment",
+    "ExchangeRate",
     "Fetched",
     "FileKind",
     "InvalidKey",
@@ -56,6 +59,7 @@ __all__ = [
     "SunatError",
     "Taxpayer",
     "__version__",
+    "exchange_rate",
     "fetch_document",
     "leer_padron_anexo",
     "leer_padron_ruc",

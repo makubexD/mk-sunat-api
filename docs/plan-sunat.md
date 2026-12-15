@@ -11,7 +11,7 @@ This repo is public: no real RUC, name, address, document number or account deta
 | --- | --- | --- | --- |
 | 1 | `docs/plan-sunat-fetch.md` | Fetch a document's files through Perunio; release `v0.1.0` | Done (the ERP coordinator tags `v0.1.0`) |
 | 2 | `docs/plan-sunat-ruc.md` | RUC and branch (anexo) lookup from SUNAT's padrón files; release `v0.2.0` | Done (the ERP coordinator tags `v0.2.0`) |
-| 3 | not written | Exchange rate of the day | Postponed 2026-12-01, waiting for the ERP coordinator (below) |
+| 3 | — | Exchange rate of the day | Built 2026-12-14; the owner's live check before the tag is open (below) |
 | 4 | `docs/plan-sunat-sire.md` | SIRE purchase and sales registers, `v0.3.0` | Done on synthetic data (the ERP coordinator tags `v0.3.0`); **not tried against SUNAT**: the live check is open (below) |
 | 5 | not written | The SOL route as the second provider, off by default | Not started |
 
@@ -75,7 +75,19 @@ Not built, all low severity:
 - The guía message still says "invalid tipo", though the error is now `NotDownloadable`.
 - The new compression limit (20 to 1) has not been run on the real files. The sizes above give about 4 to 1.
 
-## Phase 3: exchange rate (postponed 2026-12-01)
+## Phase 3: exchange rate (built 2026-12-14)
+
+The ERP coordinator resumed it. Built as agreed below: option A, on by default, the strict date rule.
+
+- SUNAT's own home page script fetches `a/txt/tipoCambio.txt`, so the source is on by default.
+- Measured once: on Monday 2026-12-14 about 21:45 in Lima the file read `14/12/2026|3.466|3.471|`.
+- Not measured: when the date moves to the next day, weekends, holidays.
+- Still owed before a tag: the live check with the owner present (item 4).
+- Past dates need another source (option B, C or D). Nothing here reads one.
+
+The text below is the plan and research from before it resumed.
+
+### Postponed 2026-12-01
 
 The ERP coordinator postponed it: nothing calls `exchange_rate` yet, the quotation feature that will use it must work
 without it, and this repo adds nothing without a caller. It resumes when the coordinator says that feature is being
