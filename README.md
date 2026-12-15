@@ -10,8 +10,9 @@ async, built on `httpx` and `pydantic`.
 - It looks up a RUC and its anexos in SUNAT's public padrón reducido, over rows that you download and store.
 - It lists a month of the SIRE purchase or sales register through SUNAT's official API. **Not yet tried against
   SUNAT** (see below).
+- It reads today's USD exchange rate from SUNAT's public file.
 
-Not in this version: the exchange rate, issuing documents, and the SOL portal route. `SunatConfig` accepts
+Not in this version: past exchange rates, issuing documents, and the SOL portal route. `SunatConfig` accepts
 `"sol"`, but nothing uses that route yet.
 
 ## Install
@@ -194,6 +195,17 @@ needs: SUNAT's SIRE API can also file a register, although this library only rea
 - A download over 10 MiB zipped, 50 MB unzipped, 500,000 lines or 10,000 characters in a line raises `SourceChanged`.
 - SUNAT builds the export in the background. The default 20 s timeout may be too short.
 - `httpx` logs each request URL at `INFO`, and SUNAT puts the client id (not the secret) in the token URL.
+
+## Exchange rate
+
+```python
+rate = await exchange_rate(cfg, today_in_peru)
+print(rate.compra, rate.venta)
+```
+
+It reads `https://www.sunat.gob.pe/a/txt/tipoCambio.txt`, the file SUNAT's home page shows. It needs no credential.
+The file holds one date, today's: any other date raises `NotFound`, past ones included. The library stores and caches
+nothing, and makes no retry. A client you pass must have no credential headers or cookies. When the file moves to the next day, and what it lists on holidays, has not been measured.
 
 ## Errors
 

@@ -188,3 +188,12 @@ Proposed after the review of `list_register` (2026-12-08). The code in `v0.3.0` 
 2. **Untrusted text (§2):** the text fields of `RegisterEntry` come from outside and are not filtered, control
    characters included. The ERP escapes them for HTML, CSV (a name may start with `=`) and logs, and checks a document
    number before treating it as a RUC.
+3. **`exchange_rate` (§3):** it reads SUNAT's public file, which holds one date. It returns a rate only when that date
+   is the day asked for, so `published_for` equals `date`; any other day, past or future, raises `NotFound`. It does
+   not return the latest earlier rate. `source` is the file's URL.
+
+Item 3 was proposed on 2026-12-14 with the code for 0.4.0. So was this:
+
+4. **`exchange_rate` errors (§4):** `NotFound` when the file lists another date. `ProviderUnavailable`
+   (`may_have_billed` False, `retry_after` if given) when SUNAT can't be reached, is too slow, or answers 429 or 5xx.
+   `SourceChanged` for any other status, a compressed or oversized body, or a line that isn't one plausible rate.

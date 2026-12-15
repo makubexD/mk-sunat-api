@@ -12,6 +12,7 @@ EXPORTED = (
     "DocFile",
     "DocKey",
     "Establishment",
+    "ExchangeRate",
     "Fetched",
     "FileKind",
     "InvalidKey",
@@ -29,6 +30,7 @@ EXPORTED = (
     "SunatError",
     "Taxpayer",
     "__version__",
+    "exchange_rate",
     "fetch_document",
     "leer_padron_anexo",
     "leer_padron_ruc",
@@ -38,13 +40,13 @@ EXPORTED = (
 
 
 def test_version_is_declared() -> None:
-    """Plan sire step 5: the package declares version 0.3.0."""
-    assert mk_sunat.__version__ == "0.3.0"
+    """Plan sire step 5: the package declares version 0.4.0."""
+    assert mk_sunat.__version__ == "0.4.0"
 
 
 def test_installed_metadata_matches() -> None:
-    """Plan sire step 5: the installed version, read from __version__, is 0.3.0."""
-    assert version("mk-sunat-api") == "0.3.0"
+    """Plan sire step 5: the installed version, read from __version__, is 0.4.0."""
+    assert version("mk-sunat-api") == "0.4.0"
 
 
 def test_all_lists_the_public_surface() -> None:
