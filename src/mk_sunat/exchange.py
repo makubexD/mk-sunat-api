@@ -35,7 +35,8 @@ async def exchange_rate(
     Args:
         cfg: Its ``timeout_seconds`` bounds the whole call.
         day: The date asked for, in Peru.
-        client: Used when given, and left open.
+        client: Used when given, and left open. Its auth is not sent, but its default
+            headers and cookies are, so give it none that hold credentials.
 
     Raises:
         NotFound: The file lists another date.
@@ -64,6 +65,8 @@ async def _download(cfg: SunatConfig, client: httpx.AsyncClient) -> bytes:
                 headers={"Accept-Encoding": "identity"},
                 timeout=cfg.timeout_seconds,
                 follow_redirects=False,
+                # So the client's own credentials are not sent to SUNAT.
+                auth=httpx.Auth(),
             ) as response:
                 return await _read(response)
     except TimeoutError:

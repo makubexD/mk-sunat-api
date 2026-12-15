@@ -205,7 +205,7 @@ print(rate.compra, rate.venta)
 
 It reads `https://www.sunat.gob.pe/a/txt/tipoCambio.txt`, the file SUNAT's home page shows. It needs no credential.
 The file holds one date, today's: any other date raises `NotFound`, past ones included. The library stores and caches
-nothing, and makes no retry. When the file moves to the next day, and what it lists on holidays, has not been measured.
+nothing, and makes no retry. A client you pass must have no credential headers or cookies. When the file moves to the next day, and what it lists on holidays, has not been measured.
 
 ## Errors
 

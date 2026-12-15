@@ -54,6 +54,22 @@ async def test_another_day_is_not_found(offset: int) -> None:
         await _ask(_answer(), DAY + datetime.timedelta(days=offset))
 
 
+async def test_the_clients_credentials_are_not_sent() -> None:
+    """Phase 3: a client with its own auth doesn't send it to SUNAT."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=LINE)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), auth=("user", "synthetic")
+    ) as client:
+        await exchange_rate(SunatConfig(), DAY, client=client)
+
+    assert "Authorization" not in seen[0].headers
+
+
 async def test_without_a_client_it_opens_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """Phase 3: the caller need not pass a client."""
     real = httpx.AsyncClient
