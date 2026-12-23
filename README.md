@@ -121,8 +121,8 @@ async def check(token: str) -> None:
 ```
 
 `not_found` doesn't prove the document is false: SUNAT may not have it yet. It raises `AuthFailed` (a missing,
-malformed or refused token), `InvalidKey` (fields apiperu refused, or a total that is negative, not a number or has
-more than two decimals), `QuotaExhausted`, `ProviderUnavailable` or `SourceChanged`.
+malformed or refused token), `InvalidKey` (fields apiperu refused, or a total that is negative, too large, not a
+number or has more than two decimals), `QuotaExhausted`, `ProviderUnavailable` or `SourceChanged`.
 
 ## RUC lookup
 

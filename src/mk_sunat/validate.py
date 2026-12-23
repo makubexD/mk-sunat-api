@@ -103,16 +103,7 @@ async def _ask(
     """Send the request. A failure is returned, not raised."""
     try:
         async with asyncio.timeout(cfg.timeout_seconds):
-            async with client.stream(
-                "POST",
-                URL,
-                json=fields,
-                headers={"Accept": "application/json", "Accept-Encoding": "identity"},
-                timeout=cfg.timeout_seconds,
-                follow_redirects=False,
-                auth=BearerAuth(token),
-            ) as response:
-                return await _read(response)
+            return await _exchange(cfg, token, fields, client)
     except TimeoutError:
         return ProviderUnavailable("apiperu took too long")
     except httpx.HTTPError:
@@ -122,6 +113,25 @@ async def _ask(
         # frames hold the request and its token.
         traceback.clear_frames(error.__traceback__)
         raise
+
+
+async def _exchange(
+    cfg: SunatConfig,
+    token: SecretStr,
+    fields: dict[str, str | float],
+    client: httpx.AsyncClient,
+) -> bytes | SunatError:
+    # Its own function, so the frame holding the response has ended and can be cleared.
+    async with client.stream(
+        "POST",
+        URL,
+        json=fields,
+        headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+        timeout=cfg.timeout_seconds,
+        follow_redirects=False,
+        auth=BearerAuth(token),
+    ) as response:
+        return await _read(response)
 
 
 async def _read(response: httpx.Response) -> bytes | SunatError:

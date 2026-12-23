@@ -282,3 +282,29 @@ async def test_an_unexpected_exception_keeps_no_request() -> None:
 
     frames = [f.f_locals for f, _ in traceback.walk_tb(caught.value.__traceback__)]
     assert all("request" not in shown for shown in frames if "handler" not in shown)
+
+
+class _BreakingBody(httpx.AsyncByteStream):
+    """A body that fails after its first chunk."""
+
+    def __init__(self, error: BaseException) -> None:
+        self._error = error
+
+    async def __aiter__(self):
+        yield b"{"
+        raise self._error
+
+
+@pytest.mark.parametrize("error", [RuntimeError("boom"), asyncio.CancelledError()])
+async def test_a_failure_while_reading_keeps_no_response(error: BaseException) -> None:
+    """Review: the response, and so the token, is in no library frame left behind."""
+    with pytest.raises(type(error)) as caught:
+        await _ask(lambda _r: httpx.Response(200, stream=_BreakingBody(error)))
+
+    frames = [
+        frame.f_locals
+        for frame, _ in traceback.walk_tb(caught.value.__traceback__)
+        if frame.f_globals["__name__"].startswith("mk_sunat")
+    ]
+    assert frames
+    assert all("response" not in shown for shown in frames)
