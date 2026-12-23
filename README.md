@@ -120,8 +120,9 @@ async def check(token: str) -> None:
     ...  # result.estado is "accepted", "not_found" or "unknown"; result.codigo is SUNAT's code
 ```
 
-`not_found` doesn't prove the document is false: SUNAT may not have it yet. It raises `AuthFailed` (no token, or a
-refused one), `InvalidKey` (refused fields), `QuotaExhausted`, `ProviderUnavailable` or `SourceChanged`.
+`not_found` doesn't prove the document is false: SUNAT may not have it yet. It raises `AuthFailed` (a missing,
+malformed or refused token), `InvalidKey` (fields apiperu refused, or a total that is negative, not a number or has
+more than two decimals), `QuotaExhausted`, `ProviderUnavailable` or `SourceChanged`.
 
 ## RUC lookup
 

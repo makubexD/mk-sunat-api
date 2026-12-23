@@ -1,20 +1,18 @@
 """Download the files of one document."""
 
 import asyncio
-import re
 from datetime import UTC, datetime
 
 import httpx
 from pydantic import SecretStr
 
+from mk_sunat._http import VISIBLE_ASCII
 from mk_sunat.config import SunatConfig
 from mk_sunat.errors import AuthFailed, ProviderUnavailable
 from mk_sunat.perunio import download_file
 from mk_sunat.types import DocFile, DocKey, Fetched, FileKind
 
 _DEFAULT_KINDS = frozenset({FileKind.pdf})
-# Visible ASCII: anything else can't go in a header, and the encoding error would show the key.
-_API_KEY = re.compile(r"[!-~]+")
 
 
 async def fetch_document(
@@ -46,7 +44,7 @@ async def fetch_document(
     if "perunio" not in cfg.providers:
         raise ValueError("providers must include 'perunio', the only supported one")
     api_key = cfg.perunio_api_key
-    if api_key is None or not _API_KEY.fullmatch(api_key.get_secret_value()):
+    if api_key is None or not VISIBLE_ASCII.fullmatch(api_key.get_secret_value()):
         raise AuthFailed("the Perunio API key is missing or malformed")
 
     ordered = [kind for kind in FileKind if kind in kinds]

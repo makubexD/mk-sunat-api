@@ -13,7 +13,8 @@ This repo is public: fixtures use `2000000000N` RUCs and invented numbers, and n
 - Body: `ruc_emisor`, `codigo_tipo_documento` (`key.tipo`), `serie_documento`, `numero_documento` (string),
   `fecha_de_emision` (`YYYY-MM-DD`), `total` (JSON number, two decimals).
 - `Validation(estado, codigo)`: `data.comprobante_estado_codigo` `"1"` is `accepted`, `"0"` is `not_found` (SUNAT may
-  not have it yet), any other string is `unknown`. `codigo` is the string received.
+  not have it yet), any other short plain code (1 to 10 ASCII letters or digits) is `unknown`, and anything else is
+  `SourceChanged`. `codigo` is the string received.
 - No retries, a capped response body, `cfg.timeout_seconds` as the deadline. No error text carries the token or body.
 
 ## Step 1: the call, its config and its tests `[worker]`

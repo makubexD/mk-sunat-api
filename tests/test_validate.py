@@ -3,8 +3,10 @@
 import asyncio
 import datetime
 import json
-from collections.abc import Callable
+import traceback
+from collections.abc import Callable, Coroutine
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -19,6 +21,7 @@ from mk_sunat import (
     SourceChanged,
     SunatConfig,
     SunatError,
+    Validation,
     validate,
     validate_document,
 )
@@ -29,20 +32,24 @@ KEY = DocKey(
 )
 DAY = datetime.date(2026, 10, 29)
 
-Handler = Callable[[httpx.Request], httpx.Response]
+Handler = (
+    Callable[[httpx.Request], httpx.Response]
+    | Callable[[httpx.Request], Coroutine[Any, Any, httpx.Response]]
+)
 
 
 async def _ask(
     handler: Handler,
     total: Decimal = Decimal("112.80"),
     token: str | None = TOKEN,
+    day: datetime.date = DAY,
     **config: float,
-):
+) -> Validation:
     secret = None if token is None else SecretStr(token)
     cfg = SunatConfig(apiperu_token=secret, **config)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         return await validate_document(
-            cfg, KEY, issue_date=DAY, total=total, client=client
+            cfg, KEY, issue_date=day, total=total, client=client
         )
 
 
@@ -94,7 +101,63 @@ async def test_no_token_makes_no_request() -> None:
     assert seen == []
 
 
-@pytest.mark.parametrize("total", ["NaN", "Infinity", "-1", "1E+40"])
+@pytest.mark.parametrize(
+    "token", ["", "tok\n", "tok\r\nX: y", "tok en", "tokñ", "tok\udcff"]
+)
+async def test_a_malformed_token_makes_no_request(token: str) -> None:
+    """Review: a token that can't go in a header never reaches httpx, or its errors."""
+    seen: list[httpx.Request] = []
+
+    with pytest.raises(AuthFailed) as caught:
+        await _ask(lambda r: seen.append(r) or httpx.Response(200), token=token)
+
+    assert seen == []
+    assert caught.value.__context__ is None
+
+
+async def test_the_largest_total_is_sent() -> None:
+    """Review: the limit refuses only what is at or above it."""
+    result = await _ask(_state("1"), Decimal("999999999999.99"))
+
+    assert result.estado == "accepted"
+
+
+async def test_a_datetime_sends_only_its_date() -> None:
+    """Review: a datetime is a date too, and its time is not sent."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _state("1")(request)
+
+    await _ask(handler, day=datetime.datetime(2026, 1, 2, 3, 4))
+
+    assert json.loads(seen[0].content)["fecha_de_emision"] == "2026-01-02"
+
+
+async def test_without_a_client_one_is_made_and_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review: the call the README shows works and leaves no client open."""
+    owned = httpx.AsyncClient(transport=httpx.MockTransport(_state("1")))
+    monkeypatch.setattr(validate.httpx, "AsyncClient", lambda: owned)
+    cfg = SunatConfig(apiperu_token=SecretStr(TOKEN))
+
+    result = await validate_document(cfg, KEY, issue_date=DAY, total=Decimal(1))
+
+    assert result.estado == "accepted"
+    assert owned.is_closed
+
+
+async def test_a_server_error_keeps_retry_after() -> None:
+    """Review: the wait apiperu asks for reaches the caller."""
+    with pytest.raises(ProviderUnavailable) as caught:
+        await _ask(lambda _r: httpx.Response(503, headers={"Retry-After": "30"}))
+
+    assert caught.value.retry_after == 30
+
+
+@pytest.mark.parametrize("total", ["NaN", "Infinity", "-1", "1E+12", "1E+40", "1.005"])
 async def test_a_total_that_is_not_an_amount_is_not_sent(total: str) -> None:
     """Plan step 1: a wrong total is a wrong field, refused before any request."""
     seen: list[httpx.Request] = []
@@ -103,6 +166,19 @@ async def test_a_total_that_is_not_an_amount_is_not_sent(total: str) -> None:
         await _ask(lambda r: seen.append(r) or httpx.Response(200), Decimal(total))
 
     assert seen == []
+
+
+def _assert_keeps_no_token(error: SunatError) -> None:
+    """No message, chained error or library frame holds the token or the request."""
+    assert TOKEN not in str(error)
+    assert error.__context__ is None
+    frames = [
+        frame.f_locals
+        for frame, _ in traceback.walk_tb(error.__traceback__)
+        if frame.f_globals["__name__"].startswith("mk_sunat")
+    ]
+    assert frames
+    assert all("response" not in shown and TOKEN not in repr(shown) for shown in frames)
 
 
 @pytest.mark.parametrize(
@@ -124,8 +200,8 @@ async def test_an_error_status(status: int, error: type[SunatError]) -> None:
     with pytest.raises(error) as caught:
         await _ask(lambda _r: httpx.Response(status, content=b"secret-body"))
 
-    assert TOKEN not in str(caught.value)
     assert "secret-body" not in str(caught.value)
+    _assert_keeps_no_token(caught.value)
 
 
 @pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ReadTimeout])
@@ -138,8 +214,7 @@ async def test_a_failed_connection(failure: type[httpx.TransportError]) -> None:
     with pytest.raises(ProviderUnavailable) as caught:
         await _ask(handler)
 
-    assert TOKEN not in str(caught.value)
-    assert caught.value.__suppress_context__
+    _assert_keeps_no_token(caught.value)
 
 
 async def test_the_deadline_covers_the_whole_call() -> None:
@@ -160,12 +235,29 @@ async def test_the_deadline_covers_the_whole_call() -> None:
         b'{"success": true}',
         b'{"success": true, "data": []}',
         b'{"success": true, "data": {"comprobante_estado_codigo": 1}}',
+        b'{"success": true, "data": {"comprobante_estado_codigo": ""}}',
+        b'{"success": true, "data": {"comprobante_estado_codigo": "12345678901"}}',
+        b'{"success": true, "data": {"comprobante_estado_codigo": "1\\n"}}',
+        b'{"success": true, "data": {"comprobante_estado_codigo": "\\ud800"}}',
         b"[]",
         b"<html></html>",
         b"[" * 60_000,
         b" " * (validate.MAX_ANSWER_BYTES + 1),
     ],
-    ids=["refused", "no-data", "data-list", "number", "list", "html", "deep", "big"],
+    ids=[
+        "refused",
+        "no-data",
+        "data-list",
+        "number",
+        "empty-code",
+        "long-code",
+        "newline-code",
+        "surrogate-code",
+        "list",
+        "html",
+        "deep",
+        "big",
+    ],
 )
 async def test_an_unexpected_answer(body: bytes) -> None:
     """Plan step 1: a 200 in an unknown shape or too large is SourceChanged."""
@@ -177,3 +269,16 @@ async def test_a_compressed_answer_is_not_read() -> None:
     """Plan step 1: a body that would be decoded could pass the size cap."""
     with pytest.raises(SourceChanged):
         await _ask(lambda _r: httpx.Response(200, headers={"Content-Encoding": "br"}))
+
+
+async def test_an_unexpected_exception_keeps_no_request() -> None:
+    """Review: what passes through has no httpx frame left holding the token."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError) as caught:
+        await _ask(handler)
+
+    frames = [f.f_locals for f, _ in traceback.walk_tb(caught.value.__traceback__)]
+    assert all("request" not in shown for shown in frames if "handler" not in shown)
