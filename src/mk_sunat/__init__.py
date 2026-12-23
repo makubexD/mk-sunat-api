@@ -31,7 +31,9 @@ from mk_sunat.types import (
     FileKind,
     RegisterEntry,
     Taxpayer,
+    Validation,
 )
+from mk_sunat.validate import validate_document
 
 __version__ = "0.4.0"
 
@@ -58,6 +60,7 @@ __all__ = [
     "SunatConfig",
     "SunatError",
     "Taxpayer",
+    "Validation",
     "__version__",
     "exchange_rate",
     "fetch_document",
@@ -65,4 +68,5 @@ __all__ = [
     "leer_padron_ruc",
     "list_register",
     "lookup_ruc",
+    "validate_document",
 ]

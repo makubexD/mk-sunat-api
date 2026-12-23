@@ -11,6 +11,7 @@ async, built on `httpx` and `pydantic`.
 - It lists a month of the SIRE purchase or sales register through SUNAT's official API. **Not yet tried against
   SUNAT** (see below).
 - It reads today's USD exchange rate from SUNAT's public file.
+- It checks whether SUNAT has a document, through apiperu (see below).
 
 Not in this version: past exchange rates, issuing documents, and the SOL portal route. `SunatConfig` accepts
 `"sol"`, but nothing uses that route yet.
@@ -92,6 +93,36 @@ Perunio charges each successful download.
   `wait_for` you get a `TimeoutError`, and the files are on its `__cause__`.
 - **`fetched.credits_left`:** the downloads left, from Perunio's `X-Perunio-Descargas-Restantes` header on the last
   download. It is `None` when the header is missing or unreadable.
+
+## Checking a document
+
+`validate_document` asks [apiperu](https://apiperu.dev), a third party with a monthly quota, whether SUNAT has a
+document with this issuer, type, series, number, date and total. It only answers: it returns no PDF or XML, never
+retries and keeps no count of the quota. All values below are placeholders.
+
+```python
+import datetime
+from decimal import Decimal
+
+from pydantic import SecretStr
+
+from mk_sunat import DocKey, SunatConfig, validate_document
+
+
+async def check(token: str) -> None:
+    config = SunatConfig(apiperu_token=SecretStr(token))
+    key = DocKey(
+        ruc_emisor="20000000001", tipo="01", serie="F001", numero=1, modo="recibido"
+    )
+    result = await validate_document(
+        config, key, issue_date=datetime.date(2026, 1, 15), total=Decimal("118.00")
+    )
+    ...  # result.estado is "accepted", "not_found" or "unknown"; result.codigo is SUNAT's code
+```
+
+`not_found` doesn't prove the document is false: SUNAT may not have it yet. It raises `AuthFailed` (a missing,
+malformed or refused token), `InvalidKey` (fields apiperu refused, or a total that is negative, too large, not a
+number or has more than two decimals), `QuotaExhausted`, `ProviderUnavailable` or `SourceChanged`.
 
 ## RUC lookup
 

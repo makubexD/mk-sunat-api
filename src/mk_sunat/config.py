@@ -15,6 +15,8 @@ class SunatConfig(BaseModel):
     #: The SOL portal route is unofficial, so it is off by default.
     sol_enabled: bool = False
     perunio_api_key: SecretStr | None = None
+    #: For ``validate_document``.
+    apiperu_token: SecretStr | None = None
     sol_ruc: SecretStr | None = None
     sol_user: SecretStr | None = None
     sol_password: SecretStr | None = None

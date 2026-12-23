@@ -41,6 +41,17 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
+ValidationState = Literal["accepted", "not_found", "unknown"]
+
+
+class Validation(_Frozen):
+    """What apiperu said SUNAT knows about a document."""
+
+    estado: ValidationState
+    #: SUNAT's state code as received. ``unknown`` is any code but "1" and "0".
+    codigo: str
+
+
 class FileKind(StrEnum):
     """Which file of a document this is."""
 

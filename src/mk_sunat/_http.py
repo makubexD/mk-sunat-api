@@ -7,6 +7,8 @@ import httpx
 from pydantic import SecretStr
 
 _HEADER_COUNT = re.compile(r"[0-9]{1,12}")
+# Anything else can't go in a header, and the error about it would show the credential.
+VISIBLE_ASCII = re.compile(r"[!-~]+")
 
 
 class BearerAuth(httpx.Auth):
