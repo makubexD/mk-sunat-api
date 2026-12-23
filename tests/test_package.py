@@ -29,6 +29,7 @@ EXPORTED = (
     "SunatConfig",
     "SunatError",
     "Taxpayer",
+    "Validation",
     "__version__",
     "exchange_rate",
     "fetch_document",
@@ -36,6 +37,7 @@ EXPORTED = (
     "leer_padron_ruc",
     "list_register",
     "lookup_ruc",
+    "validate_document",
 )
 
 
